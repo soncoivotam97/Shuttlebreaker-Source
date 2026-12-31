@@ -8,6 +8,24 @@ public partial class Game
 {
     class Seat { public string id; public int ch; public string name = "", av = ""; public float seen, active; public bool bot; }
     readonly List<Seat> seats = new List<Seat>();
+    // Ghế trống trong lobby host có thể là Seat rỗng (id="") để bot đặt
+    // đúng ghế được bấm; gói L chỉ gửi ghế có người/bot nên bản cũ và
+    // khách vẫn thấy danh sách nén như trước. Bắt đầu trận thì ghế trống
+    // được điền bot hết nên không còn Seat rỗng trong trận.
+    static bool SeatEmpty(Seat s) => s == null || string.IsNullOrEmpty(s.id);
+    static Seat EmptySeat() => new Seat { id = "" };
+    // Khách đã bị đá trong phiên phòng này: chặn vào lại cùng phòng
+    readonly HashSet<string> kickedIds = new HashSet<string>();
+    string kickConfirmId = "", kickConfirmName = ""; float kickConfirmUntil;
+    // Interpolation phía khách: giữ các snapshot gần nhất, render trễ ~100ms
+    // và lerp giữa hai snapshot để cầu/người remote không nhảy cóc theo nhịp gói tin.
+    class Snap
+    {
+        public float t; public Vector3 shuttle, vel;
+        public Vector3[] pos; public float[] jumpY, moveAmt; public bool[] has;
+    }
+    readonly List<Snap> snapBuf = new List<Snap>();
+    string lastSnapPhase = "";
     string savedId;
     string netId // giữ nguyên qua các lần mở game để được trả đúng ghế
     {
@@ -22,6 +40,12 @@ public partial class Game
         }
     }
     int mySeat; float hostSeen; bool touched;
+    // Ping hiển thị: cập nhật 1 lần/giây. Khách cộng thêm ping của chủ phòng
+    // (chủ phòng gửi kèm cuối gói L/S) để ra độ trễ khứ hồi khách <-> chủ phòng.
+    int netPingMs = -1, hostPingMs = -1; float pingT;
+    int DisplayPingMs => netPingMs < 0 ? -1 : netPingMs + (!netHost && hostPingMs > 0 ? hostPingMs : 0);
+    // Banner mất kết nối: hiện liên tục tới khi nối lại được, không chờ im lặng.
+    string netAlert = ""; bool netWasConnected;
     const float IdleLimit = 10f;
     public bool netDoubles = true;
     bool Doubles => selMode == 1 || (selMode == 2 && netDoubles);
@@ -41,10 +65,13 @@ public partial class Game
         energy = Mathf.Clamp01(energy + .08f);
     }
     void OpenOnline() { selMode = 2; netStarted = false; netStatus = ""; seats.Clear(); screen = Scr.Online; if (!lobbyRunning) StartCoroutine(LobbyModels()); }
-    void LeaveOnline()
+    void LeaveOnline(bool notify = true)
     {
-        if (!netHost) Net.Send("Q|" + netId);
-        Net.Disconnect(); seats.Clear(); netStarted = false; netCode = ""; selMode = 0;
+        if (notify && !netHost) Net.Send("Q|" + netId);
+        kickConfirmId = "";
+        Net.Disconnect(); seats.Clear(); snapBuf.Clear(); lastSnapPhase = "";
+        netStarted = false; netCode = ""; selMode = 0;
+        netPingMs = hostPingMs = -1; netAlert = ""; netWasConnected = false;
     }
     public void NetCreateRoom()
     {
@@ -52,13 +79,16 @@ public partial class Game
         netHost = true; netStarted = false; mySeat = 0; netCode = "";
         for (int i = 0; i < 6; i++) netCode += A[Random.Range(0, A.Length)];
         seats.Clear(); seats.Add(new Seat { id = netId, ch = selChar, name = playerName, av = googleAvatarUrl });
+        kickedIds.Clear(); kickConfirmId = "";
+        hostPingMs = -1; netAlert = ""; netWasConnected = false;
         Net.Connect(netCode);
     }
     public void NetJoinRoom()
     {
         string c = netJoinCode.Trim().ToUpperInvariant();
         if (c.Length != 6) { netStatus = "Nhập mã phòng 6 ký tự"; return; }
-        netHost = false; netStarted = false; mySeat = -1; netCode = c; seats.Clear();
+        netHost = false; netStarted = false; mySeat = -1; netCode = c; seats.Clear(); kickConfirmId = "";
+        hostSeen = Time.unscaledTime; hostPingMs = -1; netAlert = ""; netWasConnected = false;
         Net.Connect(netCode);
     }
 
@@ -75,22 +105,50 @@ public partial class Game
         }
         if (netCode == "") return;
         float now = Time.unscaledTime;
+        pingT -= Time.unscaledDeltaTime;
+        if (pingT <= 0f) { pingT = 1f; netPingMs = Net.PingMs; }
+        // theo dõi mất/nối lại mạng của chính mình để báo rõ, không im lặng
+        if (Net.Connected && !netWasConnected)
+        {
+            if (netAlert != "") Toast("Đã kết nối lại");
+            netAlert = "";
+        }
+        else if (!Net.Connected && netWasConnected)
+        {
+            netAlert = "Đã mất kết nối — đang thử kết nối lại...";
+            Toast("Đã mất kết nối");
+        }
+        netWasConnected = Net.Connected;
+        if (!Net.Connected && Net.Status != "connecting")
+            netAlert = "Đã mất kết nối — đang thử kết nối lại...";
         netHelloT -= Time.unscaledDeltaTime;
         if (netHelloT <= 0f)
         {
             netHelloT = 1f;
             if (netHost)
             {
-                if (!netStarted) seats.RemoveAll(s => !s.bot && s.id != netId && now - s.seen > 5f);
+                if (!netStarted)
+                    for (int i = seats.Count - 1; i >= 1; i--)
+                        if (!SeatEmpty(seats[i]) && !seats[i].bot && now - seats[i].seen > 5f)
+                        { seats.RemoveAt(i); if (seats.Count < MaxSeats) seats.Add(EmptySeat()); }
                 var list = new List<string>();
-                foreach (var s in seats) list.Add(s.id + "," + s.ch + "," + (s.bot ? 1 : 0) + "," + System.Uri.EscapeDataString(s.name) + "," + System.Uri.EscapeDataString(s.av));
+                foreach (var s in seats) if (!SeatEmpty(s)) list.Add(s.id + "," + s.ch + "," + (s.bot ? 1 : 0) + "," + System.Uri.EscapeDataString(s.name) + "," + System.Uri.EscapeDataString(s.av));
                 Net.Send("L|" + (netStarted ? 1 : 0) + "|" + (netDoubles ? 1 : 0) + "|" + selMap + "|" +
-                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle);
+                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle + "|" + netPingMs);
             }
             else if (!netStarted) Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(googleAvatarUrl));
         }
-        if (!netStarted) { netStatus = Net.Connected ? netStatus : "Đang nối máy chủ... (" + Net.Status + ")"; return; }
+        if (!netStarted)
+        {
+            netStatus = Net.Connected ? netStatus : "Đang nối máy chủ... (" + Net.Status + ")";
+            // khách trong sảnh: nối được máy chủ mà mãi không thấy chủ phòng thì báo rõ
+            if (!netHost && Net.Connected && now - hostSeen > 8f)
+                netAlert = "Không thấy chủ phòng — mã phòng có thể sai hoặc chủ phòng đã thoát";
+            else if (!netHost && Net.Connected && netAlert.StartsWith("Không thấy")) netAlert = "";
+            return;
+        }
         if (screen != Scr.Match && screen != Scr.VS) { hostSeen = now; foreach (var s in seats) s.seen = s.active = now; return; }
+        if (!netHost) ApplySnapInterpolation(now);
 
         bool touching = Input.anyKey || Input.touchCount > 0;
         touched |= touching;
@@ -100,7 +158,7 @@ public partial class Game
             if (touching && seats.Count > 0) seats[0].active = now;
             for (int i = 0; i < seats.Count && i < players.Count; i++)
             {
-                if (seats[i].bot) continue;
+                if (seats[i].bot || SeatEmpty(seats[i])) continue;
                 bool idle = now - seats[i].active > IdleLimit || (i > 0 && now - seats[i].seen > 6f);
                 if (idle == players[i].isAI) continue;
                 players[i].isAI = idle; players[i].aiHasPlan = false; players[i].aiDecided = false;
@@ -111,18 +169,21 @@ public partial class Game
             if (serveTeam == 0 && phase == "serve" && server != null && server.isAI && phaseT > 1.6f && pendPlayer == null)
                 DoKick(server, OpenTarget(server, .55f), .55f, "serve");
         }
-        else if (now - hostSeen > 30f) { Toast("Mất kết nối — bấm Chơi ngay để vào lại"); LeaveOnline(); screen = Scr.Menu; return; }
-        else if (now - hostSeen > 4f) Toast("Đang kết nối lại...");
+        else if (now - hostSeen > 30f) { Toast("Chủ phòng đã rời trận hoặc mất kết nối quá lâu"); LeaveOnline(); screen = Scr.Menu; return; }
+        else if (Net.Connected && now - hostSeen > 4f)
+            // mạng của mình vẫn tốt mà không có dữ liệu chủ phòng: nhiều khả năng chủ phòng đã thoát/rớt mạng
+            netAlert = "Mất tín hiệu chủ phòng " + (int)(now - hostSeen) + "s — chủ phòng có thể đã rời trận, đang chờ... (tự thoát sau " + Mathf.Max(0, 30 - (int)(now - hostSeen)) + "s)";
+        else if (Net.Connected && netAlert.StartsWith("Mất tín hiệu")) netAlert = "";
 
         netTimer -= Time.unscaledDeltaTime;
         if (netTimer > 0f || me == null) return;
-        netTimer = 1f / 15f;
+        netTimer = 1f / 30f;
         if (!netHost) { Net.Send("I|" + netId + "|" + F(me.pos.x) + "|" + F(me.pos.z) + "|" + (touched ? 1 : 0)); touched = false; return; }
         var pos = new List<string>();
         foreach (var p in players) pos.Add(string.Join(",", F(p.pos.x), F(p.pos.z), F(p.jumpY), p.clip, F(p.clipT), p.isAI ? "1" : "0"));
         Net.Send(string.Join("|", "S", F(shuttlePos.x), F(shuttlePos.y), F(shuttlePos.z),
             F(shuttleVel.x), F(shuttleVel.y), F(shuttleVel.z), scoreMe.ToString(), scoreAi.ToString(),
-            phase, serveTeam.ToString(), shuttleLive ? "1" : "0", string.Join(";", pos), touches.ToString(), lastTouchTeam.ToString()));
+            phase, serveTeam.ToString(), shuttleLive ? "1" : "0", string.Join(";", pos), touches.ToString(), lastTouchTeam.ToString(), netPingMs.ToString()));
     }
 
     void OnNet(string[] a)
@@ -135,19 +196,29 @@ public partial class Game
             if (k >= 0) seats[k].seen = now;
             if (a[0] == "H" && !netStarted && a.Length > 2)
             {
+                if (kickedIds.Contains(a[1])) { Net.Send("K|" + a[1] + "|" + netId); return; }
                 int ch = Mathf.Clamp(int.Parse(a[2]), 0, Chars.Length - 1);
                 string nm = a.Length > 3 ? System.Uri.UnescapeDataString(a[3]) : "", pic = a.Length > 4 ? System.Uri.UnescapeDataString(a[4]) : "";
                 if (k >= 0) { seats[k].ch = ch; seats[k].name = nm; seats[k].av = pic; }
                 else
                 {
                     var joined = new Seat { id = a[1], ch = ch, seen = now, name = nm, av = pic };
-                    int b = seats.FindIndex(s => s.bot);
-                    if (seats.Count < (netDoubles ? 4 : 2)) seats.Add(joined);
-                    else if (b >= 0) seats[b] = joined;
+                    int at = SeatHuman(joined);
+                    if (at >= 0)
+                    {
+                        Toast((string.IsNullOrEmpty(nm) ? L("Người chơi", "Player") : nm) +
+                              L(" đã vào phòng — trận online!", " joined — online match!"));
+                        netHelloT = 0f;
+                    }
                 }
                 return;
             }
-            if (a[0] == "Q" && k > 0) { if (netStarted) seats[k].seen = -99f; else seats.RemoveAt(k); return; }
+            if (a[0] == "Q" && k > 0)
+            {
+                if (netStarted) seats[k].seen = -99f;
+                else { bool full = seats.Count >= MaxSeats; seats.RemoveAt(k); if (full) seats.Add(EmptySeat()); }
+                return;
+            }
             if (k < 1 || k >= players.Count || !netStarted || PointLocked) return;
             var p = players[k];
             float m = (k & 1) == 1 ? -1f : 1f; // đội bên kia thì lật sân
@@ -188,16 +259,29 @@ public partial class Game
             return;
         }
 
+        // Chủ phòng đá khách: K|<netId khách>|<netId chủ phòng>. Chỉ xử lý
+        // khi đúng mình và đúng chủ phòng đang theo (ghế 0 trong gói L);
+        // bản cũ không hiểu gói K nên tự bỏ qua. Khách khác cũng bỏ qua.
+        if (a[0] == "K" && a.Length > 2 && a[1] == netId &&
+            seats.Count > 0 && seats[0].id == a[2] && !netStarted)
+        {
+            if (PlayerPrefs.GetString("lastRoom", "") == netCode) PlayerPrefs.DeleteKey("lastRoom");
+            Toast(L("Bạn đã bị chủ phòng mời ra khỏi phòng", "You were removed from the room by the host"));
+            LeaveOnline(false); screen = Scr.Menu;
+            return;
+        }
         if (a[0] == "L" && a.Length > 5)
         {
             hostSeen = now;
-            if (netStarted) return;
-            netDoubles = a[2] == "1";
+            // đồng bộ map kể cả khi gói L tới sau lúc trận đã bắt đầu
             int map = Mathf.Clamp(int.Parse(a[3]), 0, World.Themes.Length - 1);
             if (map != selMap) { selMap = map; RebuildMap(); }
+            if (netStarted) return;
+            netDoubles = a[2] == "1";
             maxTouches = int.Parse(a[4]);
             if (a.Length > 6) selDiff = Mathf.Clamp(int.Parse(a[6]), 0, DiffNames.Length - 1);
             if (a.Length > 7) selShuttle = Mathf.Clamp(int.Parse(a[7]), 0, ShuttleNames.Length - 1);
+            if (a.Length > 8) int.TryParse(a[8], out hostPingMs); // bản cũ không gửi trường này
             seats.Clear();
             foreach (var item in a[5].Split(';'))
             {
@@ -218,8 +302,21 @@ public partial class Game
             hostSeen = now;
             bool flip = (mySeat & 1) == 1;
             float m = flip ? -1f : 1f;
-            shuttlePos = new Vector3(m * P(a[1]), P(a[2]), m * P(a[3]));
-            shuttleVel = new Vector3(m * P(a[4]), P(a[5]), m * P(a[6]));
+            // vị trí không gán thẳng nữa: xếp vào buffer để interpolation render trễ ~100ms
+            var snap = new Snap
+            {
+                t = now,
+                shuttle = new Vector3(m * P(a[1]), P(a[2]), m * P(a[3])),
+                vel = new Vector3(m * P(a[4]), P(a[5]), m * P(a[6])),
+                pos = new Vector3[players.Count], jumpY = new float[players.Count],
+                moveAmt = new float[players.Count], has = new bool[players.Count]
+            };
+            var prev = snapBuf.Count > 0 ? snapBuf[snapBuf.Count - 1] : null;
+            // reset giao cầu / cầu nhảy quá xa / mất gói lâu: bỏ buffer cũ để snap thẳng,
+            // tránh cầu bị kéo lê qua vị trí reset
+            if (prev != null && (now - prev.t > .4f || Vector3.Distance(prev.shuttle, snap.shuttle) > 3f ||
+                (a[9] == "serve" && lastSnapPhase == "point"))) snapBuf.Clear();
+            lastSnapPhase = a[9];
             int newMe = int.Parse(a[flip ? 8 : 7]), newAi = int.Parse(a[flip ? 7 : 8]);
             if (a[9] == "point" && phase != "point" && phase != "over" && (newMe != scoreMe || newAi != scoreAi))
             {
@@ -232,6 +329,7 @@ public partial class Game
             if (phase != "point" && phase != "over") phase = a[9];
             serveTeam = flip ? 1 - int.Parse(a[10]) : int.Parse(a[10]);
             shuttleLive = a[11] == "1";
+            if (a.Length > 15) int.TryParse(a[15], out hostPingMs);
             touches = int.Parse(a[13]);
             int last = int.Parse(a[14]);
             lastTouchTeam = flip && last >= 0 ? 1 - last : last;
@@ -241,20 +339,65 @@ public partial class Game
                 int i = s ^ mySeat; // ghế của chủ phòng -> vị trí trên máy này
                 if (i >= players.Count) continue;
                 var f = all[s].Split(',');
-                // nhân vật của mình: chỉ theo chủ phòng khi bot đang đánh thay
+                // nhân vật của mình: giữ điều khiển local, không qua interpolation;
+                // chỉ theo chủ phòng khi bot đang đánh thay
                 if (i == 0 && (f.Length < 6 || f[5] != "1" || Input.anyKey || Input.touchCount > 0)) continue;
                 var next = new Vector3(m * P(f[0]), 0f, m * P(f[1]));
-                players[i].moveAmt = Vector3.Distance(players[i].pos, next) > .03f ? .8f : 0f;
-                players[i].pos = next;
-                players[i].jumpY = P(f[2]);
+                if (i == 0)
+                {
+                    players[i].moveAmt = Vector3.Distance(players[i].pos, next) > .015f ? .8f : 0f;
+                    players[i].pos = next;
+                    players[i].jumpY = P(f[2]);
+                }
+                else
+                {
+                    snap.has[i] = true; snap.pos[i] = next; snap.jumpY[i] = P(f[2]);
+                    snap.moveAmt[i] = prev != null && i < prev.pos.Length && prev.has[i] &&
+                        Vector3.Distance(prev.pos[i], next) > .015f ? .8f : 0f;
+                }
                 float ct = P(f[4]);
                 if (f[3] != "" && (players[i].clip != f[3] || ct < players[i].clipT - .2f)) PlayClip(players[i], f[3]);
             }
+            snapBuf.Add(snap);
+            while (snapBuf.Count > 16) snapBuf.RemoveAt(0);
+        }
+    }
+
+    void ApplySnapInterpolation(float now)
+    {
+        // sau điểm/cutscene thì replay và vật lý cục bộ tự lo, không chen vào
+        if (snapBuf.Count == 0 || phase == "point" || phase == "over" || cutStage >= 0) return;
+        float renderT = now - .1f;
+        while (snapBuf.Count > 1 && snapBuf[1].t <= renderT) snapBuf.RemoveAt(0);
+        var a0 = snapBuf[0];
+        if (renderT <= a0.t) { ApplySnap(a0, a0, 0f, true, true); return; }
+        // gói mới chưa tới kịp: cầu để vật lý cục bộ chạy tiếp từ trạng thái cuối,
+        // người remote giữ vị trí mới nhất thay vì đóng băng cả cảnh
+        if (snapBuf.Count == 1) { ApplySnap(a0, a0, 0f, false, false); return; }
+        var b = snapBuf[1];
+        float alpha = Mathf.Clamp01((renderT - a0.t) / Mathf.Max(.001f, b.t - a0.t));
+        ApplySnap(a0, b, alpha, true, true);
+    }
+
+    void ApplySnap(Snap a0, Snap b, float alpha, bool applyShuttle, bool moving)
+    {
+        if (applyShuttle && pendPlayer == null)
+        {
+            shuttlePos = Vector3.Lerp(a0.shuttle, b.shuttle, alpha);
+            shuttleVel = Vector3.Lerp(a0.vel, b.vel, alpha);
+        }
+        for (int i = 1; i < players.Count; i++)
+        {
+            if (i >= a0.has.Length || i >= b.has.Length || !a0.has[i] || !b.has[i]) continue;
+            players[i].pos = Vector3.Lerp(a0.pos[i], b.pos[i], alpha);
+            players[i].jumpY = Mathf.Lerp(a0.jumpY[i], b.jumpY[i], alpha);
+            players[i].moveAmt = moving ? b.moveAmt[i] : 0f;
         }
     }
 
     void SetupOnlinePlayers()
     {
+        snapBuf.Clear(); lastSnapPhase = "";
         players.Clear();
         var homes = new[] { new Vector3(.7f, 0, 3.1f), new Vector3(0, 0, -2.9f),
                             new Vector3(-1.1f, 0, 1.5f), new Vector3(1.1f, 0, -1.5f) };
@@ -263,8 +406,8 @@ public partial class Game
         for (int i = 0; i < (netDoubles ? 4 : 2); i++)
         {
             int s = i ^ mySeat;
-            bool human = s < seats.Count && !seats[s].bot;
-            var p = MakePlayer(s < seats.Count ? seats[s].ch : (hostChar + s) % Chars.Length, i & 1,
+            bool human = s < seats.Count && !seats[s].bot && !SeatEmpty(seats[s]);
+            var p = MakePlayer(s < seats.Count && !SeatEmpty(seats[s]) ? seats[s].ch : (hostChar + s) % Chars.Length, i & 1,
                                !human, s >= 2, homes[mySeat >= 2 ? i ^ 2 : i]);
             p.remote = human && i != 0;
             players.Add(p);
@@ -274,16 +417,115 @@ public partial class Game
         hostSeen = Time.unscaledTime;
     }
 
+    int MaxSeats => netDoubles ? 4 : 2;
+    bool HasHumanOpponent => seats.FindIndex(1, s => !s.bot && !SeatEmpty(s)) >= 0;
+    bool HasEmptySeat => seats.Count < MaxSeats || seats.Exists(SeatEmpty);
+
+    Seat NewBotSeat(int at) => new Seat
+    {
+        id = "bot" + System.Guid.NewGuid().ToString("N").Substring(0, 6),
+        ch = (selChar + at) % Chars.Length, bot = true, name = "BOT"
+    };
+
     void AddBot()
     {
-        seats.Add(new Seat { id = "bot" + seats.Count, ch = (selChar + seats.Count) % Chars.Length, bot = true });
+        int e = seats.FindIndex(SeatEmpty);
+        if (e >= 0) seats[e] = NewBotSeat(e);
+        else if (seats.Count < MaxSeats) seats.Add(NewBotSeat(seats.Count));
+        else return;
         netHelloT = 0f;
+    }
+
+    // Thêm bot vào đúng ghế trống được bấm (bệ dấu + trong lobby)
+    void AddBotAt(int i)
+    {
+        if (!netHost || netStarted || i < 1 || i >= MaxSeats) return;
+        while (seats.Count <= i) seats.Add(EmptySeat());
+        if (!SeatEmpty(seats[i])) return;
+        seats[i] = NewBotSeat(i);
+        netHelloT = 0f;
+    }
+
+    // Bắt đầu trận: ghế trống (kể cả Seat rỗng) tự điền bot như cũ
+    void FillSeatsWithBots()
+    {
+        for (int i = 0; i < MaxSeats; i++)
+        {
+            if (i >= seats.Count) seats.Add(NewBotSeat(i));
+            else if (SeatEmpty(seats[i])) seats[i] = NewBotSeat(i);
+        }
+        if (seats.Count > MaxSeats) seats.RemoveRange(MaxSeats, seats.Count - MaxSeats);
+        netHelloT = 0f;
+    }
+
+    // Xóa ghế rồi dồn ghế phía sau lên; danh sách đang đầy thì thêm
+    // Seat rỗng ở cuối để các bệ ghế trống vẫn đúng vị trí
+    void RemoveSeatCompress(int i)
+    {
+        bool full = seats.Count >= MaxSeats;
+        seats.RemoveAt(i);
+        if (full) seats.Add(EmptySeat());
+        netHelloT = 0f;
+    }
+
+    // Host đá bot khỏi ghế; ghế phía sau dồn lên (đồng bộ qua gói L như thường)
+    void KickBot(int i)
+    {
+        if (!netHost || netStarted || i < 1 || i >= seats.Count || !seats[i].bot) return;
+        RemoveSeatCompress(i);
+        Toast(L("Đã đá bot khỏi phòng", "Bot removed"));
+    }
+
+    // Host đá khách người thật khỏi lobby: gửi gói K cho khách tự rời
+    // về menu, xóa ghế ngay và chặn netId này vào lại cùng phòng.
+    void KickGuest(int i)
+    {
+        if (!netHost || netStarted || i < 1 || i >= seats.Count ||
+            seats[i].bot || SeatEmpty(seats[i])) return;
+        string id = seats[i].id;
+        string nm = string.IsNullOrEmpty(seats[i].name) ? L("Người chơi", "Player") : seats[i].name;
+        kickedIds.Add(id);
+        Net.Send("K|" + id + "|" + netId);
+        RemoveSeatCompress(i);
+        kickConfirmId = "";
+        Toast(L("Đã mời ", "Removed ") + nm + L(" ra khỏi phòng", " from the room"));
+    }
+
+    // Xếp người thật mới vào: còn ghế trống thì ngồi ghế trống, đầy ghế mà
+    // còn bot thì đá một bot nhường chỗ (ưu tiên ghế đối thủ 1/3), hết bot
+    // thì phòng đầy thật. Trả chỉ số ghế hoặc -1.
+    int SeatHuman(Seat joined)
+    {
+        int e = seats.FindIndex(SeatEmpty);
+        if (e >= 0) { seats[e] = joined; return e; }
+        if (seats.Count < MaxSeats) { seats.Add(joined); return seats.Count - 1; }
+        int b = -1;
+        for (int i = 1; i < seats.Count; i += 2) if (seats[i].bot) { b = i; break; }
+        if (b < 0) b = seats.FindIndex(s => s.bot);
+        if (b < 0) return -1;
+        seats[b] = joined;
+        return b;
+    }
+
+    // Đổi 1v1/2v2 trong lobby: về 1v1 chỉ được khi không có người thật ở
+    // ghế 2/3 (bot ở đó bị cắt), lên 2v2 giữ nguyên ghế, trống thì chờ/+bot
+    bool SetDoubles(bool two)
+    {
+        if (!netHost || netStarted || two == netDoubles) return two == netDoubles;
+        if (!two)
+        {
+            for (int i = 2; i < seats.Count; i++) if (!seats[i].bot && !SeatEmpty(seats[i])) return false;
+            if (seats.Count > 2) seats.RemoveRange(2, seats.Count - 2);
+        }
+        netDoubles = two;
+        netHelloT = 0f;
+        return true;
     }
 
     void StartLobby()
     {
         // chỉ có bot: chơi offline như cũ (tạm dừng, hướng dẫn, đấu lại, không cần mạng)
-        if (seats.FindIndex(1, s => !s.bot) < 0)
+        if (seats.FindIndex(1, s => !s.bot && !SeatEmpty(s)) < 0)
         {
             bool two = netDoubles;
             lobbyBots = seats.ConvertAll(s => s.ch).ToArray(); // giữ đúng nhân vật như trong lobby

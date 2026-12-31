@@ -190,6 +190,20 @@ public static class HotStore
         if (tex != null) texCache[resPath] = tex;
         return tex;
     }
+    // Giải phóng texture đã nạp bằng LoadTexture (vd nền menu cũ sau khi
+    // crossfade xong) để không giữ nhiều texture 2048 trong RAM.
+    // Texture hot: Destroy. Texture Resources: UnloadAsset (không Destroy,
+    // Destroy xong Resources.Load trả object đã huỷ — xem ClearCaches).
+    // Lần LoadTexture sau sẽ nạp lại bình thường. Ai còn giữ tham chiếu
+    // tới texture này thì không được vẽ nữa sau khi gọi.
+    public static void UnloadTexture(string resPath)
+    {
+        if (!texCache.TryGetValue(resPath, out var tex)) return;
+        texCache.Remove(resPath);
+        if (tex == null) return;
+        if (hotTextures.Remove(tex)) UnityEngine.Object.Destroy(tex);
+        else Resources.UnloadAsset(tex);
+    }
     // Model/weights override: "Models/char0.bytes"
     public static byte[] LoadBytes(string relPath, string resPath)
     {

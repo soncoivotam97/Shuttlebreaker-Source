@@ -61,7 +61,7 @@ public partial class Game : MonoBehaviour
 
     // settings / profile (persisted)
     public int selChar, selOutfit, selShuttle, selMap, selMode, selDiff, maxTouches;
-    public bool swipeMode, showButtons, soundOn, musicOn, langEN, replayOn;
+    public bool swipeMode, showButtons, soundOn, musicOn, langEN, replayOn, vibrateOn;
     public float musicVol = .8f, sfxVol = .9f; // slider âm lượng nhạc / hiệu ứng 0..1
     public int touchMode; // 0 Cổ điển (nút+vuốt) · 1 Vuốt thông minh (tap đỡ/tâng, vuốt đá, 2 chạm dash)
     public static readonly string[] TouchModeNames = { "Cổ điển", "Vuốt thông minh" };
@@ -81,6 +81,7 @@ public partial class Game : MonoBehaviour
     public bool settingsFromMatch;
 
     Camera cam; Light sun; GameObject mapRoot, shuttleGo, refRoot, refChair;
+    int builtMap = -1; // map đang dựng trong cảnh, để chốt khớp selMap khi vào trận
     Transform[] refBones;
     AudioSource audioSrc, musicSrc, crowdSrc;
     AudioClip musicClip, crowdPointClip, crowdHighlightClip;
@@ -461,7 +462,8 @@ public partial class Game : MonoBehaviour
     void LoadPrefs()
     {
         selChar = Mathf.Clamp(PlayerPrefs.GetInt("char", 0), 0, 7); // kẹp lại sau ApplyHotConfig selOutfit = PlayerPrefs.GetInt("outfit", 0);
-        selShuttle = PlayerPrefs.GetInt("shuttle", 0); selMap = PlayerPrefs.GetInt("map", 0);
+        selShuttle = PlayerPrefs.GetInt("shuttle", 0);
+        selMap = Mathf.Clamp(PlayerPrefs.GetInt("map", 0), 0, World.Themes.Length - 1);
         selMode = Mathf.Min(PlayerPrefs.GetInt("mode", 0), 1); selDiff = PlayerPrefs.GetInt("diff", 1);
         maxTouches = PlayerPrefs.GetInt("touches", 5);
         swipeMode = PlayerPrefs.GetInt("swipe", 1) == 1;
@@ -472,6 +474,7 @@ public partial class Game : MonoBehaviour
         sfxVol = PlayerPrefs.GetFloat("sfxVol", .9f);
         langEN = PlayerPrefs.GetInt("lang", 0) == 1;
         replayOn = PlayerPrefs.GetInt("replay", 1) == 1;
+        vibrateOn = PlayerPrefs.GetInt("vibrate", 1) == 1;
         quality = PlayerPrefs.GetInt("quality", 1);
         touchMode = PlayerPrefs.GetInt("touchMode", 0);
         camView = Mathf.Clamp(PlayerPrefs.GetInt("camView", 0), 0, 3);
@@ -505,6 +508,7 @@ public partial class Game : MonoBehaviour
         PlayerPrefs.SetFloat("sfxVol", sfxVol);
         PlayerPrefs.SetInt("lang", langEN ? 1 : 0);
         PlayerPrefs.SetInt("replay", replayOn ? 1 : 0);
+        PlayerPrefs.SetInt("vibrate", vibrateOn ? 1 : 0);
         PlayerPrefs.SetInt("quality", quality);
         PlayerPrefs.SetInt("touchMode", touchMode);
         PlayerPrefs.SetInt("camView", camView);
@@ -561,8 +565,10 @@ public partial class Game : MonoBehaviour
 
     void RebuildMap()
     {
+        selMap = Mathf.Clamp(selMap, 0, World.Themes.Length - 1);
         if (mapRoot != null) { Destroy(mapRoot); Resources.UnloadUnusedAssets(); }
         mapRoot = World.BuildMap(selMap);
+        builtMap = selMap;
         var T = World.Themes[selMap];
         cam.backgroundColor = T.sky;
         RenderSettings.fogColor = T.fog;
@@ -734,6 +740,7 @@ public partial class Game : MonoBehaviour
     int BotChar(int i) => lobbyBots != null && i < lobbyBots.Length ? lobbyBots[i] : (selChar + i) % Chars.Length;
     public void StartMatch()
     {
+        if (builtMap != selMap) RebuildMap(); // chốt: map trong trận = map đã chọn
         foreach (var p in players) Destroy(p.root);
         players.Clear();
         if (showcase != null) showcase.SetActive(false);
@@ -825,6 +832,7 @@ public partial class Game : MonoBehaviour
         if (phase == "point" || phase == "over") return;
         if (TutActive) return; // đang tập: không tính điểm
         if (team == 0) scoreMe++; else scoreAi++;
+        if (vibrateOn) Handheld.Vibrate(); // rung ngắn khi có điểm
         phase = "point"; phaseT = 999f;
         LockPointState();
         bool highlight = team == 0 && (rallyHits >= 9 || blockFlag ||

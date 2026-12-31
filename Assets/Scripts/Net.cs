@@ -20,6 +20,18 @@ public static class Net
 
     public static bool Connected => runner != null && runner.IsRunning && Status == "connected";
 
+    // Ping (ms) từ máy này tới máy chủ Photon (relay asia), -1 khi chưa nối.
+    // Shared Mode không có host thật trên Photon nên đây chưa gồm đoạn relay -> chủ phòng.
+    public static int PingMs
+    {
+        get
+        {
+            if (!Connected) return -1;
+            double rtt = runner.GetPlayerRtt(runner.LocalPlayer);
+            return rtt > 0 ? (int)Math.Round(rtt * 1000.0) : -1;
+        }
+    }
+
     public static void Connect(string code)
     {
         Disconnect();
