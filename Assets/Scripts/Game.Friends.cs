@@ -1,0 +1,162 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using UnityEngine;
+using UnityEngine.Networking;
+
+// Kết bạn qua Firebase Realtime Database (REST). Cần đăng nhập Google.
+public partial class Game
+{
+    // Firebase Console -> Realtime Database -> copy URL (không có dấu / cuối)
+    const string FIREBASE_DB = "https://scenic-energy-519300-t3-default-rtdb.asia-southeast1.firebasedatabase.app";
+
+    class Friend { public string uid, name, room; }
+    readonly List<Friend> friends = new List<Friend>(), requests = new List<Friend>(), invites = new List<Friend>();
+    bool friendsOpen, friendsBusy;
+    string fbToken = "", friendInput = "", friendMsg = "";
+    float fbTokenUntil, friendsNext;
+    int friendPage;
+
+    static string FriendCode(string uid)
+    {
+        using (var sha = SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(uid))).Replace("-", "").Substring(0, 8);
+    }
+    static string Js(string s) => "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
+    IEnumerator Db(string method, string path, string body, Action<string> done = null)
+    {
+        if (FIREBASE_DB.StartsWith("DAN_")) { friendMsg = "Chưa cấu hình Firebase"; yield break; }
+        using (var req = new UnityWebRequest(FIREBASE_DB + "/" + path + ".json?auth=" + fbToken, method))
+        {
+            if (body != null) req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
+            req.downloadHandler = new DownloadHandlerBuffer();
+            req.timeout = 15;
+            yield return req.SendWebRequest();
+            if (req.result != UnityWebRequest.Result.Success)
+            { friendMsg = "Lỗi máy chủ: " + req.responseCode; Debug.Log(req.downloadHandler.text); }
+            else done?.Invoke(req.downloadHandler.text);
+        }
+    }
+
+    [Serializable] class FbRefresh { public string id_token; }
+    IEnumerator SyncFriends()
+    {
+        friendsBusy = true;
+        if (Time.unscaledTime > fbTokenUntil)
+        {
+            var form = new WWWForm();
+            form.AddField("grant_type", "refresh_token");
+            form.AddField("refresh_token", PlayerPrefs.GetString("fbRefresh", ""));
+            using (var req = UnityWebRequest.Post("https://securetoken.googleapis.com/v1/token?key=" + FIREBASE_API_KEY, form))
+            {
+                yield return req.SendWebRequest();
+                if (req.result != UnityWebRequest.Result.Success)
+                { friendMsg = "Hãy đăng nhập Google lại"; friendsBusy = false; yield break; }
+                fbToken = JsonUtility.FromJson<FbRefresh>(req.downloadHandler.text).id_token;
+                fbTokenUntil = Time.unscaledTime + 3000f;
+            }
+            string code = FriendCode(firebaseUid);
+            yield return Db("PUT", "users/" + firebaseUid, "{\"name\":" + Js(playerName) + ",\"code\":" + Js(code) + "}");
+            yield return Db("PUT", "codes/" + code, Js(firebaseUid));
+        }
+        yield return Db("GET", "friends/" + firebaseUid, null, t => ReadNames(t, friends));
+        yield return Db("GET", "requests/" + firebaseUid, null, t => ReadNames(t, requests));
+        yield return Db("GET", "invites/" + firebaseUid, null, ReadInvites);
+        friendsBusy = false;
+    }
+    static void ReadNames(string json, List<Friend> list)
+    {
+        list.Clear();
+        foreach (Match m in Regex.Matches(json, "\"([^\"]+)\":\"((?:[^\"\\\\]|\\\\.)*)\""))
+            list.Add(new Friend { uid = m.Groups[1].Value, name = Regex.Unescape(m.Groups[2].Value) });
+    }
+    void ReadInvites(string json)
+    {
+        invites.Clear();
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (Match m in Regex.Matches(json, "\"([^\"]+)\":\\{([^{}]*)\\}"))
+        {
+            var v = m.Groups[2].Value;
+            var room = Regex.Match(v, "\"room\":\"([A-Z0-9]{6})\"");
+            var at = Regex.Match(v, "\"at\":(\\d+)");
+            var name = Regex.Match(v, "\"name\":\"((?:[^\"\\\\]|\\\\.)*)\"");
+            if (room.Success && at.Success && now - long.Parse(at.Groups[1].Value) < 300000)
+                invites.Add(new Friend { uid = m.Groups[1].Value, name = Regex.Unescape(name.Groups[1].Value), room = room.Groups[1].Value });
+        }
+    }
+
+    IEnumerator AddFriend(string code)
+    {
+        string uid = "";
+        yield return Db("GET", "codes/" + code, null, t => uid = t.Trim().Trim('"'));
+        if (uid == "" || uid == "null" || uid == firebaseUid) { friendMsg = "Không tìm thấy mã này"; yield break; }
+        yield return Db("PUT", "requests/" + uid + "/" + firebaseUid, Js(playerName), t => friendMsg = "Đã gửi lời mời kết bạn");
+    }
+    IEnumerator Accept(Friend f)
+    {
+        requests.Remove(f);
+        yield return Db("PUT", "friends/" + f.uid + "/" + firebaseUid, Js(playerName));
+        yield return Db("PUT", "friends/" + firebaseUid + "/" + f.uid, Js(f.name));
+        yield return Db("DELETE", "requests/" + firebaseUid + "/" + f.uid, null);
+        friendsNext = 0;
+    }
+    void Invite(Friend f)
+    {
+        friendsOpen = false;
+        OpenOnline(); NetCreateRoom();
+        StartCoroutine(Db("PUT", "invites/" + f.uid + "/" + firebaseUid,
+            "{\"name\":" + Js(playerName) + ",\"room\":" + Js(netCode) + ",\"at\":{\".sv\":\"timestamp\"}}"));
+        Toast("Đã rủ " + f.name);
+    }
+
+    // Gọi ở đầu DrawMenu; trả true khi bảng bạn bè đang mở
+    bool DrawFriends()
+    {
+        bool ready = !string.IsNullOrEmpty(firebaseUid);
+        if (ready && !friendsBusy && Time.unscaledTime > friendsNext)
+        { friendsNext = Time.unscaledTime + 8f; StartCoroutine(SyncFriends()); }
+        if (!friendsOpen)
+        {
+            int n = requests.Count + invites.Count;
+            if (BlueBtn(new Rect(18, 82, 170, 52), "BẠN BÈ" + (n > 0 ? " (" + n + ")" : ""), St(stBtn, 20))) friendsOpen = true;
+            return false;
+        }
+        float pw = 620, px = uiW / 2 - pw / 2;
+        WhitePanel(new Rect(px, 40, pw, UH - 60));
+        if (GhostBtn(new Rect(px + 20, UH - 80, 150, 46), "‹ Đóng")) friendsOpen = false;
+        if (!ready)
+        {
+            Text(new Rect(px, 200, pw, 40), "Đăng nhập Google để kết bạn", stBig, Navy);
+            if (OrangeBtn(new Rect(px + 170, 270, pw - 340, 56), "ĐĂNG NHẬP", St(stBtn, 22), "play")) BeginGoogleLogin();
+            return true;
+        }
+        Text(new Rect(px, 54, pw, 34), "Mã của bạn: " + FriendCode(firebaseUid), stBig, Navy);
+        friendInput = GUI.TextField(new Rect(px + 40, 100, 340, 44), friendInput.ToUpperInvariant(), 8,
+            new GUIStyle(GUI.skin.textField) { fontSize = 26, alignment = TextAnchor.MiddleCenter });
+        if (BlueBtn(new Rect(px + 400, 100, 180, 44), "KẾT BẠN", St(stBtn, 20)) && friendInput.Length == 8)
+            StartCoroutine(AddFriend(friendInput));
+        Text(new Rect(px, 148, pw, 26), friendMsg, St(stSmall, 15), OrangeDark);
+
+        var rows = new List<(string label, string button, Action act)>();
+        foreach (var f in invites) rows.Add((f.name + " rủ bạn chơi", "VÀO", () =>
+        {
+            friendsOpen = false; OpenOnline(); netJoinCode = f.room; NetJoinRoom();
+            invites.Remove(f); StartCoroutine(Db("DELETE", "invites/" + firebaseUid + "/" + f.uid, null));
+        }));
+        foreach (var f in requests) rows.Add((f.name + " muốn kết bạn", "ĐỒNG Ý", () => StartCoroutine(Accept(f))));
+        foreach (var f in friends) rows.Add((f.name, "RỦ CHƠI", () => Invite(f)));
+        if (friendPage * 5 >= rows.Count) friendPage = 0;
+        for (int i = friendPage * 5; i < Mathf.Min(rows.Count, friendPage * 5 + 5); i++)
+        {
+            float y = 180 + (i % 5) * 60;
+            Text(new Rect(px + 40, y, 350, 48), rows[i].label, St(stMid, 18), Navy);
+            if (OrangeBtn(new Rect(px + 400, y, 180, 48), rows[i].button, St(stBtn, 18), "play")) { rows[i].act(); break; }
+        }
+        if (rows.Count > 5 && GhostBtn(new Rect(px + 430, UH - 80, 150, 46), "Trang ›")) friendPage++;
+        return true;
+    }
+}

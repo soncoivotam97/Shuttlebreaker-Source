@@ -1,0 +1,13 @@
+Library/
+Temp/
+Obj/
+Logs/
+Build/
+Builds/
+*.apk
+*.aab
+*.obb
+*.keystore
+*.jks
+.env
+UserSettings/
