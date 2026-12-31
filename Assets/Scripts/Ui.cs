@@ -429,11 +429,14 @@ public partial class Game
             case Scr.Match: DrawAnimeFx(); DrawHud(); break;
             case Scr.Win: DrawWin(); break;
         }
-        DrawNetStatus();
+        // Highlight/cutscene/replay: ẩn hết HUD phụ (ping, banner mất kết
+        // nối, toast) chỉ còn cảnh highlight; hết cutscene hiện lại.
+        bool hideHud = screen == Scr.Match && InCutscene && !paused;
+        if (!hideHud) DrawNetStatus();
         // HUD gọn: trong trận chỉ toast việc quan trọng (mất/kết nối lại,
         // đối thủ/chủ phòng rời, bị mời ra, lỗi); toast thường (HYPE %,
         // chạm lưới, hết thể lực...) ẩn hẳn cho đỡ rối màn hình.
-        if (toastT > 0 && toast != "" && (screen != Scr.Match || IsImportantToast(toast)))
+        if (!hideHud && toastT > 0 && toast != "" && (screen != Scr.Match || IsImportantToast(toast)))
         {
             float tw2 = Mathf.Clamp(toast.Length * 11f + 56, 300, Mathf.Min(760, uiW - 40));
             var r = new Rect(uiW / 2 - tw2 / 2, UH - 108, tw2, 46);
@@ -805,7 +808,7 @@ public partial class Game
         {
             float x = i * sw, cx = x + sw / 2;
             float d = Mathf.Abs(cx - uiW / 2) / (uiW / 2); // 0 giữa, 1 mép
-            float a = Mathf.SmoothStep(.06f, .97f, Mathf.Clamp01((d - .34f) / .34f));
+            float a = Mathf.SmoothStep(.30f, .97f, Mathf.Clamp01((d - .58f) / .28f));
             GUI.color = new Color(1, 1, 1, a);
             GUI.DrawTextureWithTexCoords(new Rect(x, 0, sw + 1, UH), bg,
                 new Rect((x - ox) / dw, 1 - (UH - oy) / dh, sw / dw, UH / dh));
@@ -813,6 +816,16 @@ public partial class Game
             GUI.color = new Color(.01f, .04f, .10f, .34f * Mathf.Clamp01((d - .45f) / .55f));
             GUI.DrawTexture(new Rect(x, 0, sw + 1, UH), texWhite);
         }
+        // phủ tối mờ hai mép khung sân 3D cho hòa vào nền ảnh
+        for (int i = 0; i < 24; i++)
+        {
+            float t = i / 24f;
+            float wdt = uiW * .16f / 24f + 1;
+            GUI.color = new Color(.01f, .05f, .12f, .30f * (1 - t));
+            GUI.DrawTexture(new Rect(uiW * .20f + i * wdt, 90, wdt, UH - 180), texWhite);
+            GUI.DrawTexture(new Rect(uiW * .80f - (i + 1) * wdt, 90, wdt, UH - 180), texWhite);
+        }
+        GUI.color = Color.white;
         // dải trên (logo) + dưới (thẻ nhân vật): nền đậm dần ra mép
         const int rows = 18;
         for (int i = 0; i < rows; i++)
@@ -873,16 +886,28 @@ public partial class Game
         if (barTex != null) GUI.DrawTexture(bar, barTex, ScaleMode.StretchToFill, true);
         else Pill(bar, new Color(.04f, .16f, .34f, .88f));
         var av = new Rect(bar.x + 16, bar.y + 30, 78, 78);
-        Circle(av, new Color(.98f, .88f, .68f));
         if (googleAvatarTex != null) DrawCircleAvatar(av, googleAvatarTex);
-        else ShadowText(av, "●", St(stBig, 34), new Color(.15f, .45f, .95f));
+        else
+        {
+            // khách chưa đăng nhập: avatar nhân vật đang chọn trong khung
+            // tròn, không còn vòng trắng chấm xanh
+            var charAv = MenuTex("avatar_char" + Mathf.Clamp(selChar, 0, 3));
+            if (charAv != null) GUI.DrawTexture(av, charAv, ScaleMode.StretchToFill, true);
+            else
+            {
+                Circle(av, new Color(.10f, .30f, .58f, .95f));
+                ShadowText(av, Chars[Mathf.Clamp(selChar, 0, Chars.Length - 1)].name.Substring(0, 1),
+                    St(stBig, 34), Color.white);
+            }
+        }
         var frameAv = MenuTex("frame_avatar");
         if (frameAv != null) GUI.DrawTexture(new Rect(av.x - 6, av.y - 6, av.width + 12, av.height + 12), frameAv);
-        ShadowText(new Rect(bar.x + 116, bar.y + 24, 216, 36), playerName,
+        // tên/Lv dịch phải hẳn khỏi mép khung avatar, căn trong thanh
+        ShadowText(new Rect(bar.x + 132, bar.y + 24, 200, 36), playerName,
             St(stBig, 25, align: TextAnchor.MiddleLeft), Color.white);
-        ShadowText(new Rect(bar.x + 116, bar.y + 62, 56, 26), "Lv. " + level,
+        ShadowText(new Rect(bar.x + 132, bar.y + 62, 56, 26), "Lv. " + level,
             St(stMid, 18, align: TextAnchor.MiddleLeft), GoldSoft);
-        var xpTrack = new Rect(bar.x + 176, bar.y + 67, 148, 15);
+        var xpTrack = new Rect(bar.x + 192, bar.y + 67, 132, 15);
         Pill(new Rect(xpTrack.x - 1.5f, xpTrack.y - 1.5f,
             xpTrack.width + 3, xpTrack.height + 3), CyanBorder);
         Pill(xpTrack, new Color(1, 1, 1, .22f));
@@ -893,8 +918,9 @@ public partial class Game
             Pill(new Rect(xpTrack.x + 3, xpTrack.y + 2,
                 Mathf.Max(0, xpTrack.width * xf - 6), 5), new Color(1, 1, 1, .55f));
         }
-        ShadowText(new Rect(xpTrack.x, xpTrack.y - 1, xpTrack.width, xpTrack.height + 2),
-            xp + "/" + (level * 100) + " XP", St(stSmall, 11), Color.white);
+        ShadowText(new Rect(xpTrack.x, xpTrack.y - 3, xpTrack.width, xpTrack.height + 6),
+            xp + "/" + (level * 100) + " XP",
+            St(stSmall, 12, align: TextAnchor.MiddleCenter), Color.white);
         if (GUI.Button(bar, "", stInvisible)) screen = Scr.Profile;
 
         // --- logo giữa trên ---
@@ -958,7 +984,9 @@ public partial class Game
                 badge.ToString(), St(stSmall, 15), Color.white);
         }
 
-        ShadowText(new Rect(uiW - 130, UH - 26, 118, 20), "v" + HotStore.AppVersionName,
+        ShadowText(new Rect(uiW - 130, UH - 26, 118, 20),
+            "v" + (string.IsNullOrEmpty(Application.version)
+                ? HotStore.AppVersionName : Application.version),
             St(stSmall, 13, align: TextAnchor.MiddleRight), new Color(1, 1, 1, .75f));
 
     }
@@ -980,8 +1008,8 @@ public partial class Game
             ShadowText(new Rect(px + 18, y + 60, pw - 36, 64),
                 L("Đăng nhập Google\nđể kết bạn và mời chơi", "Sign in with Google\nto add friends and invite"),
                 St(stMid, 16), new Color(1, 1, 1, .92f));
-            if (OrangeBtn(new Rect(px + 43, y + 140, pw - 86, 52),
-                    L("ĐĂNG NHẬP", "SIGN IN"), St(stBtn, 20), "play"))
+            if (MenuV2Btn(new Rect(px + 43, y + 140, pw - 86, 52),
+                    L("ĐĂNG NHẬP", "SIGN IN"), true, 20))
                 BeginGoogleLogin();
             return;
         }
@@ -1022,8 +1050,8 @@ public partial class Game
                 friendsBusy ? L("Đang tải...", "Loading...")
                             : L("Chưa có bạn bè nào", "No friends yet"),
                 St(stMid, 16), new Color(1, 1, 1, .92f));
-            if (!friendsBusy && OrangeBtn(new Rect(px + 43, y + 120, pw - 86, 50),
-                    L("KẾT BẠN", "ADD FRIEND"), St(stBtn, 19), "people"))
+            if (!friendsBusy && MenuV2Btn(new Rect(px + 43, y + 120, pw - 86, 50),
+                    L("KẾT BẠN", "ADD FRIEND"), true, 19))
                 friendsOpen = true;
         }
         else if (friends.Count + requests.Count + invites.Count > 5)
@@ -1897,9 +1925,16 @@ public partial class Game
         bool decisive = (score >= 10 && score > other) || score >= 14;
         float wave = .5f + .5f * Mathf.Sin(Time.unscaledTime * 6f);
         float pulse = decisive ? 1f + .10f * wave : 1f;
-        float dh = r.height * pulse, dw = dh * .8f, gap = -dw * .12f;
+        float dh = r.height * pulse;
+        // số hai chữ số thu nhỏ vừa bề ngang vùng số để vẫn cân giữa,
+        // không tràn sang avatar/hộp giữa (tổng rộng = dh*(.8n-.096(n-1)))
+        float unit = .8f * s.Length - .096f * (s.Length - 1);
+        if (dh * unit > r.width) dh = r.width / unit;
+        float dw = dh * .8f, gap = -dw * .12f;
         float total = dw * s.Length + gap * (s.Length - 1);
-        float x = isLeft ? r.x : r.xMax - total;
+        // căn giữa vùng số cả hai đội (trước đây đội trái căn trái, đội
+        // phải căn phải nên số lệch tâm so avatar/hộp giữa)
+        float x = r.x + (r.width - total) / 2;
         float y = r.y + (r.height - dh) / 2;
         if (decisive)
         {
@@ -1939,12 +1974,14 @@ public partial class Game
         if (dbl)
             for (int k = 0; k < idx.Count && k < 2; k++)
             {
-                // hai pill nhỏ so le dọc để không đè chữ của nhau
-                var pr = new Rect(avX + k * 30 + avSize / 2 - 34,
-                    py + 76 + k * 20, 68, 20);
+                // hai pill tên xếp dọc cùng cột dưới cặp avatar, rộng bằng
+                // nhau và cách nhau 2px — không so le ngang nên không đè
+                // nhau, tên dài vẫn đọc rõ (chữ tự co nhờ FitStyle)
+                var pr = new Rect(avX + avW / 2 - 46,
+                    py + 74 + k * 20, 92, 18);
                 GlassPill(pr, new Color(.03f, .12f, .26f, .88f), CyanBorder);
-                ShadowText(new Rect(pr.x + 4, pr.y, pr.width - 8, pr.height),
-                    Shorten(HudPlayerName(idx[k]), 14),
+                ShadowText(new Rect(pr.x + 5, pr.y, pr.width - 10, pr.height),
+                    Shorten(HudPlayerName(idx[k]), 16),
                     St(stSmall, 11), Color.white);
             }
         else
@@ -1955,14 +1992,15 @@ public partial class Game
                 Shorten(HudSideLabel(idx[0], isLeft), 20),
                 St(stSmall, 13), Color.white);
         }
-        // số điểm lớn căn giữa dọc cạnh avatar (tên đã xuống dưới avatar)
-        float nameW = dbl ? 84 : 92;
-        float nameX = isLeft ? avX + avW + 10 : edgeX - 14 - avW - 10 - nameW;
-        var align = isLeft ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
-        if (!DrawScoreDigits(new Rect(nameX, py + 23, nameW, 62), score, isLeft,
+        // Số điểm căn giữa đúng khoảng giữa avatar và hộp giữa (hộp giữa
+        // rộng 164 căn giữa bảng điểm 540: mép hộp ở uiW/2 ± 82), tâm dọc
+        // py+54 thẳng hàng tâm avatar và tâm hộp giữa, cả 1v1 lẫn 2v2.
+        float zoneX = isLeft ? avX + avW + 6 : uiW / 2 + 88;
+        float zoneW = isLeft ? (uiW / 2 - 88) - zoneX : (avX - 6) - zoneX;
+        if (!DrawScoreDigits(new Rect(zoneX, py + 23, zoneW, 62), score, isLeft,
                 isLeft ? scoreAi : scoreMe))
-            ShadowText(new Rect(nameX, py + 25, nameW, 56), score.ToString(),
-                St(stTitle, 52, align: align), Color.white);
+            ShadowText(new Rect(zoneX, py + 25, zoneW, 56), score.ToString(),
+                St(stTitle, 52, align: TextAnchor.MiddleCenter), Color.white);
         if (serveTeam == (isLeft ? 0 : 1))
         {
             float a = .55f + .45f * Mathf.Sin(Time.unscaledTime * 6f);
@@ -2023,7 +2061,7 @@ public partial class Game
             new Color(1, 1, 1, .88f));
         Text(new Rect(px + pw - 158, 14, 150, 22), L("MÁY", "CPU") + " · " + Chars[opp].name, nmL,
             new Color(1, 1, 1, .88f));
-        var ptSt = St(stTitle, 40);
+        var ptSt = St(stTitle, 40, align: TextAnchor.MiddleCenter);
         ShadowText(new Rect(px + 28, 34, 110, 46), scoreMe.ToString(), ptSt, Color.white);
         ShadowText(new Rect(px + pw - 138, 34, 110, 46), scoreAi.ToString(), ptSt, Color.white);
         Text(new Rect(px + 160, 16, 120, 24), L("11 ĐIỂM · CÁCH 2", "TO 11 · WIN BY 2"),
@@ -2098,6 +2136,17 @@ public partial class Game
 
     void DrawHud()
     {
+        // Highlight/cutscene điểm đẹp/replay: ẩn hết mọi nút và HUD (bảng
+        // điểm, meter, gió/combo, hint, banner, skill, joystick, nút góc
+        // phải, tutorial) chỉ còn cảnh highlight + overlay điểm đẹp.
+        // Đang tạm dừng thì vẫn hiện panel tạm dừng. Hết cutscene
+        // (InCutscene false) HUD hiện lại bình thường.
+        if (InCutscene)
+        {
+            if (paused) DrawPause();
+            else DrawCutsceneOverlay();
+            return;
+        }
         DrawScoreboard();
         // nút cài đặt / tạm dừng góc phải trên: icon V2, thiếu -> nút tròn cũ
         var setTex = MenuTex("icon_settings");
@@ -2191,25 +2240,23 @@ public partial class Game
                     new Color(1, 1, 1, a));
             }
         }
-        if (!InCutscene)
+        DrawJoystick();
+        if (showButtons && touchMode == 0) DrawSkillButtons();
+        else if (touchMode == 1)
         {
-            DrawJoystick();
-            if (showButtons && touchMode == 0) DrawSkillButtons();
-            else if (touchMode == 1)
-            {
-                var hr3 = new Rect(uiW - 190, UH - 64, 172, 46);
-                Pill(hr3, new Color(.04f, .13f, .23f, .68f));
-                ShadowText(hr3, "HERO " + (heroCd > 0 ? Mathf.CeilToInt(heroCd) + "s" : "• tap giữ"),
-                    St(stMid, 15), Color.white);
-            }
-            if (aiming) DrawAim();
+            var hr3 = new Rect(uiW - 190, UH - 64, 172, 46);
+            Pill(hr3, new Color(.04f, .13f, .23f, .68f));
+            ShadowText(hr3, "HERO " + (heroCd > 0 ? Mathf.CeilToInt(heroCd) + "s" : "• tap giữ"),
+                St(stMid, 15), Color.white);
         }
-        else DrawCutsceneOverlay();
+        if (aiming) DrawAim();
         if (!paused) DrawTutorial();
         if (paused) DrawPause();
     }
-    // point cutscene overlay: stage1 full-screen diagonal point banner,
-    // stage2 replay tag + score bug; skip button on every stage
+    // Point cutscene overlay: stage0 zoom cảnh highlight sạch HUD,
+    // stage1 banner điểm đẹp toàn màn hình, stage2 replay sạch HUD
+    // (không tag XEM LẠI, không score bug, không nút Bỏ qua hiện hình —
+    // chạm bất cứ đâu để bỏ qua, SkipCutscene tự chặn chạm sớm).
     void DrawCutsceneOverlay()
     {
         if (cutStage == 1)
@@ -2244,18 +2291,10 @@ public partial class Game
                     St(stMid, 17), new Color(1, 1, 1, .9f));
             GUI.matrix = m;
         }
-        else if (cutStage == 2)
-        {
-            var tag = new Rect(18, 16, 168, 42);
-            Pill(tag, Orange);
-            ShadowText(tag, "● " + L("XEM LẠI", "REPLAY"),
-                St(stMid, 19), Color.white);
-            var bug = new Rect(uiW / 2 - 130, 16, 260, 42);
-            Pill(bug, HudBg);
-            ShadowText(bug, L("BẠN", "YOU") + " " + scoreMe + " — " + scoreAi + " " + L("MÁY", "CPU"),
-                St(stMid, 18), Color.white);
-        }
-        if (GhostBtn(new Rect(uiW - 176, UH - 66, 158, 48), L("Bỏ qua ››", "Skip ››")))
+        // Chạm bất cứ đâu để bỏ qua thay nút Bỏ qua (ẩn hết nút theo yêu
+        // cầu); cutSkipArmed trong SkipCutscene chặn chạm còn sót từ pha
+        // bóng trước nên không bỏ qua oan ngay khi cutscene mới bắt đầu.
+        if (GUI.Button(new Rect(0, 0, uiW, UH), "", stInvisible))
             SkipCutscene();
     }
     void Meter(float x, float y, float w, string label, float f, Color lo, Color hi)
