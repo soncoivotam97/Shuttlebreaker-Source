@@ -419,7 +419,18 @@ public partial class Game
 
     int MaxSeats => netDoubles ? 4 : 2;
     bool HasHumanOpponent => seats.FindIndex(1, s => !s.bot && !SeatEmpty(s)) >= 0;
-    bool HasEmptySeat => seats.Count < MaxSeats || seats.Exists(SeatEmpty);
+    bool HasEmptySeat
+    {
+        get
+        {
+            if (seats.Count < MaxSeats) return true;
+            int e = seats.FindIndex(SeatEmpty);
+            return e >= 0 && e < MaxSeats;
+        }
+    }
+    // Còn mời thêm người thật được khi số người thật chưa đủ ghế của
+    // chế độ (bot nhường ghế): 1v1 đủ 2 người / 2v2 đủ 4 người thì chặn.
+    bool CanInviteMore => seats.FindAll(s => !s.bot && !SeatEmpty(s)).Count < MaxSeats;
 
     Seat NewBotSeat(int at) => new Seat
     {
@@ -430,7 +441,7 @@ public partial class Game
     void AddBot()
     {
         int e = seats.FindIndex(SeatEmpty);
-        if (e >= 0) seats[e] = NewBotSeat(e);
+        if (e >= 0 && e < MaxSeats) seats[e] = NewBotSeat(e);
         else if (seats.Count < MaxSeats) seats.Add(NewBotSeat(seats.Count));
         else return;
         netHelloT = 0f;
@@ -497,11 +508,11 @@ public partial class Game
     int SeatHuman(Seat joined)
     {
         int e = seats.FindIndex(SeatEmpty);
-        if (e >= 0) { seats[e] = joined; return e; }
+        if (e >= 0 && e < MaxSeats) { seats[e] = joined; return e; }
         if (seats.Count < MaxSeats) { seats.Add(joined); return seats.Count - 1; }
         int b = -1;
-        for (int i = 1; i < seats.Count; i += 2) if (seats[i].bot) { b = i; break; }
-        if (b < 0) b = seats.FindIndex(s => s.bot);
+        for (int i = 1; i < seats.Count && i < MaxSeats; i += 2) if (seats[i].bot) { b = i; break; }
+        if (b < 0) { int fb = seats.FindIndex(s => s.bot); if (fb >= 0 && fb < MaxSeats) b = fb; }
         if (b < 0) return -1;
         seats[b] = joined;
         return b;

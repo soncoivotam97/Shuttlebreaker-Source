@@ -9,8 +9,12 @@ public partial class Game
     readonly GameObject[] lobbyModels = new GameObject[4];
     readonly int[] lobbyChars = new int[4];
     readonly Dictionary<string, Texture2D> lobbyAvatars = new Dictionary<string, Texture2D>();
-    static readonly float[] LobbyX = { .65f, -.65f, 1.95f, -1.95f };
+    static readonly float[] LobbyX = { .85f, -.85f, 2.15f, -2.15f };
+    const float LobbyZ = 1.25f; // ghế gần lưới: chân cao hơn, không bị thẻ nhân vật che
     bool lobbyRunning;
+    bool lobbyInviteOpen; // bấm dấu + ghế trống: mở mời bạn bè
+    int lobbyInvitePage;
+    string lobbyInviteRoom = ""; // mã phòng lúc mở panel, rời/đổi phòng thì tự đóng
 
     void OpenSolo()
     {
@@ -31,8 +35,8 @@ public partial class Game
                 if (lobbyModels[i] != null) Destroy(lobbyModels[i]);
                 lobbyModels[i] = null;
                 if (want < 0) continue;
-                lobbyModels[i] = Glb.BuildCharacter("char" + want, CharTex(want, i == mySeat ? selOutfit : 0), 1.18f, false, out _);
-                lobbyModels[i].transform.position = new Vector3(LobbyX[i], 0, 2.7f);
+                lobbyModels[i] = Glb.BuildCharacter("char" + want, CharTex(want, i == mySeat ? selOutfit : 0), 1.55f, false, out _);
+                lobbyModels[i].transform.position = new Vector3(LobbyX[i], 0, LobbyZ);
                 lobbyChars[i] = want;
             }
             yield return null;
@@ -53,11 +57,11 @@ public partial class Game
     }
 
     // Bệ tròn phát sáng dưới ghế như demo; ghế trống thêm dấu + bay trên
-    // bệ, nhấp nhẹ. Trả vùng bấm (bệ + dấu +) để host thêm bot.
+    // bệ, nhấp nhẹ. Trả vùng bấm (bệ + dấu +) để mở mời bạn bè.
     Rect DrawSeatPad(float cx, float footY, bool empty)
     {
         float pulse = .5f + .5f * Mathf.Sin(Time.realtimeSinceStartup * 2.6f);
-        var pad = new Rect(cx - 59, footY - 8, 118, 36);
+        var pad = new Rect(cx - 78, footY - 10, 156, 46);
         Circle(new Rect(pad.x - 8, pad.y - 5, pad.width + 16, pad.height + 10),
             new Color(.25f, .75f, 1f, empty ? .30f + .18f * pulse : .22f));
         Circle(pad, new Color(.05f, .22f, .48f, .92f));
@@ -68,13 +72,28 @@ public partial class Game
         if (empty)
         {
             float bob = Mathf.Sin(Time.realtimeSinceStartup * 2.6f) * 3f;
-            ShadowText(new Rect(cx - 30, footY - 66 + bob, 60, 52), "+",
-                St(stBig, 46), new Color(.75f, .97f, 1f, .92f));
-            return new Rect(cx - 59, footY - 68, 118, 96);
+            ShadowText(new Rect(cx - 40, footY - 88 + bob, 80, 68), "+",
+                St(stBig, 62), new Color(.75f, .97f, 1f, .95f));
+            return new Rect(cx - 78, footY - 92, 156, 128);
         }
         return pad;
     }
 
+    // Ruột panel lobby đậm đặc như demo (alpha ~.85): phủ navy lên
+    // ruột PNG trong suốt, chừa viền cyan/họa tiết mép panel.
+    void DarkenLobbyPanel(Rect r)
+    {
+        Panel(new Rect(r.x + 9, r.y + 9, r.width - 18, r.height - 18),
+            new Color(.02f, .09f, .22f, .68f));
+    }
+    // Tiêu đề tab nằm trên mép trên panel như demo
+    void LobbyTab(Rect panel, string title)
+    {
+        var tab = new Rect(panel.x + 14, panel.y - 15, Mathf.Min(196, panel.width - 28), 32);
+        GlassPill(tab, new Color(.03f, .14f, .32f, .96f), CyanBorder);
+        ShadowText(new Rect(tab.x + 10, tab.y, tab.width - 20, tab.height), title,
+            St(stMid, 16, align: TextAnchor.MiddleLeft), Color.white);
+    }
     bool RedBtn(Rect r, string label) => GradBtn(r, label,
         new Color(1f, .45f, .40f), new Color(.85f, .18f, .16f),
         new Color(.50f, .08f, .08f), St(stBtn, 16));
@@ -110,6 +129,93 @@ public partial class Game
             kickConfirmId = "";
     }
 
+
+    // Bấm dấu +/bệ ghế trống: cả chủ phòng lẫn khách đều mở panel
+    // mời bạn của mình vào mã phòng hiện tại (thêm bot vẫn qua nút
+    // THÊM BOT panel trái).
+    void OpenSeatInvite()
+    {
+        if (!CanInviteMore)
+        {
+            Toast(netDoubles
+                ? L("Phòng 2v2 đã đủ 4 người", "2v2 room is full (4 players)")
+                : L("Phòng 1v1 đã đủ 2 người — chọn 2v2 để mời thêm",
+                    "1v1 room is full — switch to 2v2 to invite more"));
+            return;
+        }
+        lobbyInviteOpen = true;
+        lobbyInviteRoom = netCode;
+        lobbyInvitePage = 0;
+        if (!string.IsNullOrEmpty(firebaseUid) && !friendsBusy)
+        { friendsNext = Time.unscaledTime + 8f; StartCoroutine(SyncFriends()); }
+    }
+
+    void DrawLobbyInvitePopup()
+    {
+        if (!lobbyInviteOpen) return;
+        // Tự đóng khi trận bắt đầu hoặc đã rời/đổi phòng; mã phòng
+        // host mới tạo có thể đến sau lúc mở panel nên cập nhật theo.
+        if (netStarted || screen != Scr.Online || !CanInviteMore ||
+            (lobbyInviteRoom != "" && netCode != "" && netCode != lobbyInviteRoom))
+        { lobbyInviteOpen = false; return; }
+        if (lobbyInviteRoom == "") lobbyInviteRoom = netCode;
+        float pw = 520, ph = 430, px = uiW / 2 - pw / 2, py = UH / 2 - ph / 2;
+        GUI.color = new Color(.01f, .04f, .10f, .55f);
+        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
+        GUI.color = Color.white;
+        GlassPanel(new Rect(px, py, pw, ph));
+        ShadowText(new Rect(px + 24, py + 16, pw - 48, 36),
+            L("MỜI BẠN VÀO PHÒNG", "INVITE FRIENDS"), St(stBig, 24), Color.white);
+        ShadowText(new Rect(px + 24, py + 54, pw - 48, 26),
+            L("Mã phòng: ", "Room code: ") + (netCode == "" ? "------" : netCode),
+            St(stMid, 16), CyanLight);
+        if (MenuV2Btn(new Rect(px + pw - 56, py + 12, 42, 42), "✕", false, 18))
+        { lobbyInviteOpen = false; return; }
+        float y = py + 92;
+        if (string.IsNullOrEmpty(firebaseUid))
+        {
+            ShadowText(new Rect(px + 24, y + 40, pw - 48, 56),
+                L("Đăng nhập Google để mời bạn bè\nhoặc chia sẻ mã phòng ở trên",
+                  "Sign in with Google to invite friends\nor share the room code above"),
+                St(stMid, 16), new Color(1, 1, 1, .92f));
+            if (MenuV2Btn(new Rect(px + 130, y + 116, pw - 260, 52),
+                    L("ĐĂNG NHẬP", "SIGN IN"), true, 18))
+                BeginGoogleLogin();
+        }
+        else if (friends.Count == 0)
+        {
+            ShadowText(new Rect(px + 24, y + 60, pw - 48, 56),
+                friendsBusy ? L("Đang tải bạn bè...", "Loading friends...")
+                    : L("Chưa có bạn bè nào\nChia sẻ mã phòng để rủ bạn vào ghế trống",
+                        "No friends yet\nShare the room code to fill the empty seat"),
+                St(stMid, 16), new Color(1, 1, 1, .92f));
+        }
+        else
+        {
+            if (lobbyInvitePage * 5 >= friends.Count) lobbyInvitePage = 0;
+            var inviteTex = MenuTex("btn_invite");
+            for (int i = lobbyInvitePage * 5;
+                 i < Mathf.Min(friends.Count, lobbyInvitePage * 5 + 5); i++)
+            {
+                if (DrawMenuFriendRow(px + 24, y, pw - 48, friends[i].name,
+                        L("Mời", "Invite"), inviteTex, glassRow: true))
+                {
+                    lobbyInviteOpen = false;
+                    Invite(friends[i]);
+                    return;
+                }
+                y += 56;
+            }
+            if (friends.Count > 5 &&
+                MenuV2Btn(new Rect(px + pw - 174, py + ph - 62, 150, 46),
+                    L("Trang ›", "Next ›"), false, 16))
+                lobbyInvitePage++;
+        }
+        if (MenuV2Btn(new Rect(px + 24, py + ph - 62, 150, 46),
+                L("‹ Đóng", "‹ Close"), false, 16))
+            lobbyInviteOpen = false;
+    }
+
     void DrawOnlineOld()
     {
         TopBar(false);
@@ -123,7 +229,7 @@ public partial class Game
         for (int i = 0; i < seats.Count && i < max && view != null; i++)
         {
             if (SeatEmpty(seats[i])) continue;
-            var sp = view.WorldToScreenPoint(new Vector3(LobbyX[i], 1.55f, 2.7f));
+            var sp = view.WorldToScreenPoint(new Vector3(LobbyX[i], 1.85f, LobbyZ));
             var r = new Rect(sp.x / Screen.width * uiW - 70, (1 - sp.y / Screen.height) * UH - 34 - (i / 2) * 36, 140, 32);
             Pill(r, Color.white);
             string av = seats[i].av;
@@ -136,19 +242,20 @@ public partial class Game
             Text(new Rect(r.x + 30, r.y, 108, 32), seats[i].bot ? "BOT" : (i == 0 ? "★ " : "") + seats[i].name, St(stMid, 14), Navy);
         }
 
-        // bệ ghế: trống có dấu +, host bấm bệ để thêm bot đúng ghế đó;
+        // bệ ghế: trống có dấu +, ai bấm bệ cũng mở mời bạn bè;
         // ghế bot ✕ đá bot, ghế khách ✕ đá khách (có xác nhận)
         for (int i = 1; i < max && view != null; i++)
         {
-            var sp = view.WorldToScreenPoint(new Vector3(LobbyX[i], .15f, 2.7f));
+            var sp = view.WorldToScreenPoint(new Vector3(LobbyX[i], .15f, LobbyZ));
             float cx = sp.x / Screen.width * uiW, y = Mathf.Min((1 - sp.y / Screen.height) * UH, 382);
             bool empty = i >= seats.Count || SeatEmpty(seats[i]);
             var padHit = DrawSeatPad(cx, y, empty);
-            if (!netHost) continue;
             if (empty)
             {
-                if (GUI.Button(padHit, "", stInvisible)) AddBotAt(i);
+                if (GUI.Button(padHit, "", stInvisible)) OpenSeatInvite();
+                continue;
             }
+            if (!netHost) continue;
             else if (seats[i].bot)
             {
                 int step = 0;
@@ -198,7 +305,7 @@ public partial class Game
         }
         else Text(new Rect(x, 472, w, 40), (netDoubles ? "2 VS 2" : "1 VS 1") + " · " + DiffNames[selDiff] + " · " + World.Themes[selMap].name + " · " + ShuttleNames[selShuttle], St(stMid, 16), Navy);
 
-        if (GhostBtn(new Rect(x, 520, 150, 46), "‹ Thoát")) { LeaveOnline(); screen = Scr.Menu; }
+        if (GhostBtn(new Rect(x, 520, 150, 46), "‹ Thoát")) { lobbyInviteOpen = false; LeaveOnline(); screen = Scr.Menu; }
         string last = PlayerPrefs.GetString("lastRoom", "");
         if (last != "" && last != netCode && OrangeBtn(new Rect(12, UH - 62, 210, 46), "VÀO LẠI TRẬN " + last, St(stBtn, 17), "play"))
         { netJoinCode = last; NetJoinRoom(); }
@@ -220,6 +327,7 @@ public partial class Game
             }
         }
         DrawKickConfirm();
+        DrawLobbyInvitePopup();
     }
 
     // ===== Lobby hợp nhất V2 (concept Noel) =====
@@ -242,17 +350,21 @@ public partial class Game
         { friendsNext = Time.unscaledTime + 8f; StartCoroutine(SyncFriends()); }
         if (!netHost || seats.Count <= 1 || !seats[1].bot) lobbyPickBotChar = false;
 
-        // nền: dải trái/phải/trên, giữa để trống cho sân + nhân vật 3D
-        float sideW = 264;
-        DrawMenuBgStrips(sideW);
+        // nền theo map phủ toàn màn hình một cảnh thống nhất như
+        // demo, mờ dần ở giữa để sân + nhân vật 3D hòa vào nền,
+        // vignette nhẹ hai bên — hết khung sân inset lệch tông.
+        string[] mapBgs = { "bg_bamboo", "bg_school", "bg_beach",
+            "bg_city_night", "bg_noel" }; // khớp thứ tự World.Themes
+        var lobbyBg = MenuTex(mapBgs[Mathf.Clamp(selMap, 0, mapBgs.Length - 1)]);
+        DrawLobbyBgBlend(lobbyBg != null ? lobbyBg : menuBgCur);
 
         // quay lại + logo
         var backTex = MenuTex("icon_back");
         if (backTex != null)
         {
-            if (ImgBtn(new Rect(10, 8, 54, 54), backTex)) { LeaveOnline(); screen = Scr.Menu; return; }
+            if (ImgBtn(new Rect(10, 8, 54, 54), backTex)) { lobbyInviteOpen = false; LeaveOnline(); screen = Scr.Menu; return; }
         }
-        else if (GhostBtn(new Rect(10, 10, 90, 44), "‹ " + L("Thoát", "Exit"))) { LeaveOnline(); screen = Scr.Menu; return; }
+        else if (GhostBtn(new Rect(10, 10, 90, 44), "‹ " + L("Thoát", "Exit"))) { lobbyInviteOpen = false; LeaveOnline(); screen = Scr.Menu; return; }
         var logo = MenuTex("logo_shuttlebreaker");
         if (logo != null)
         {
@@ -263,16 +375,17 @@ public partial class Game
         if (!netHost && netStatus != "")
             ShadowText(new Rect(uiW / 2 - 300, 92, 600, 26), netStatus, St(stMid, 16), Color.white);
 
-        DrawLobbySeats(max);
         DrawLobbyLeft(panelMode, max);
         DrawLobbyRight(startTex, max);
         DrawLobbyCharCards();
+        DrawLobbySeats(max); // bệ/pill tên/nút ghế đè mép trên panel thẻ như demo
         DrawKickConfirm();
+        DrawLobbyInvitePopup();
     }
 
     // Tên/avatar trên đầu nhân vật 3D + bệ ghế phát sáng như demo:
-    // ghế trống bệ + dấu + (host bấm để thêm bot đúng ghế đó, khách
-    // chỉ nhìn), ghế bot ✕ đá bot + mũi tên đổi nhân vật, ghế khách
+    // ghế trống bệ + dấu + (cả chủ phòng lẫn khách bấm đều mở mời
+    // bạn bè), ghế bot ✕ đá bot + mũi tên đổi nhân vật, ghế khách
     // ✕ đỏ đá khách có xác nhận (chỉ host thấy nút).
     void DrawLobbySeats(int max)
     {
@@ -280,23 +393,23 @@ public partial class Game
         if (view == null) return;
         for (int i = 0; i < max; i++)
         {
-            var sp = view.WorldToScreenPoint(new Vector3(LobbyX[i], 1.55f, 2.7f));
-            float cx = sp.x / Screen.width * uiW;
-            float topY = (1 - sp.y / Screen.height) * UH - 34 - (i / 2) * 36;
-            var sp2 = view.WorldToScreenPoint(new Vector3(LobbyX[i], .15f, 2.7f));
+            var sp2 = view.WorldToScreenPoint(new Vector3(LobbyX[i], .15f, LobbyZ));
             float bx = sp2.x / Screen.width * uiW;
-            float by = Mathf.Min((1 - sp2.y / Screen.height) * UH, 404);
+            float by = Mathf.Min((1 - sp2.y / Screen.height) * UH, 372);
             bool empty = i >= seats.Count || SeatEmpty(seats[i]);
             var padHit = DrawSeatPad(bx, by, empty);
             if (empty)
             {
-                ShadowText(new Rect(cx - 70, topY, 140, 32), L("Ghế trống", "Empty seat"),
-                    St(stMid, 15), new Color(1, 1, 1, .85f));
-                if (netHost && GUI.Button(padHit, "", stInvisible)) AddBotAt(i);
+                var er = new Rect(bx - 62, by + 40, 124, 26);
+                GlassPill(er, new Color(.03f, .12f, .26f, .78f), CyanBorder);
+                ShadowText(er, L("Ghế trống", "Empty seat"),
+                    St(stMid, 14), new Color(1, 1, 1, .9f));
+                if (GUI.Button(padHit, "", stInvisible)) OpenSeatInvite();
                 continue;
             }
-            var r = new Rect(cx - 70, topY, 140, 32);
-            Pill(r, new Color(.04f, .16f, .34f, .88f));
+            // pill tên dưới chân như demo (avatar + tên), hết pill trên đầu
+            var r = new Rect(bx - 76, by + 40, 152, 32);
+            GlassPill(r, new Color(.03f, .14f, .32f, .92f), CyanBorder);
             string av = seats[i].av;
             var avR = new Rect(r.x + 4, r.y + 3, 26, 26);
             if (seats[i].bot)
@@ -308,33 +421,33 @@ public partial class Game
             {
                 Texture2D tex;
                 if (!lobbyAvatars.TryGetValue(av, out tex)) StartCoroutine(LoadLobbyAvatar(av));
-                else if (tex != null) GUI.DrawTexture(avR, tex);
+                else if (tex != null) DrawCircleAvatar(avR, tex);
             }
             string label = seats[i].bot ? "BOT" : (i == 0 ? "★ " : "") + seats[i].name;
-            ShadowText(new Rect(r.x + 30, r.y, 108, 32), label, St(stMid, 14), Color.white);
+            ShadowText(new Rect(r.x + 30, r.y, 104, 32), label, St(stMid, 14, align: TextAnchor.MiddleLeft), Color.white);
             if (!netHost || i == 0) continue;
             if (seats[i].bot)
             {
                 int step = 0;
-                if (BlueBtn(new Rect(bx - 64, by + 34, 38, 32), "<", St(stBtn, 20))) step = -1;
-                if (BlueBtn(new Rect(bx - 22, by + 34, 38, 32), ">", St(stBtn, 20))) step = 1;
+                if (BlueBtn(new Rect(bx - 64, by + 78, 38, 32), "<", St(stBtn, 20))) step = -1;
+                if (BlueBtn(new Rect(bx - 22, by + 78, 38, 32), ">", St(stBtn, 20))) step = 1;
                 if (step != 0) { seats[i].ch = (seats[i].ch + step + Chars.Length) % Chars.Length; netHelloT = 0f; }
-                if (BlueBtn(new Rect(bx + 20, by + 34, 38, 32), "✕", St(stBtn, 16))) KickBot(i);
+                if (BlueBtn(new Rect(bx + 20, by + 78, 38, 32), "✕", St(stBtn, 16))) KickBot(i);
             }
-            else if (RedBtn(new Rect(bx - 19, by + 34, 38, 32), "✕")) AskKickGuest(i);
+            else if (RedBtn(new Rect(bx - 19, by + 78, 38, 32), "✕")) AskKickGuest(i);
         }
     }
 
     // Panel trái: chế độ, độ khó bot, thêm bot, map, cầu/chạm
     void DrawLobbyLeft(Texture2D panelMode, int max)
     {
-        float px = 8, py = 68, pw = 248, ph = UH - py - 8;
+        float px = 8, py = 78, pw = 248, ph = UH - py - 8;
         GUI.DrawTexture(new Rect(px, py, pw, ph), panelMode, ScaleMode.StretchToFill, true);
-        ShadowText(new Rect(px, py + 12, pw, 32), L("CHỌN CHẾ ĐỘ", "SELECT MODE"),
-            St(stBig, 21), Color.white);
+        DarkenLobbyPanel(new Rect(px, py, pw, ph));
+        LobbyTab(new Rect(px, py, pw, ph), L("CHỌN CHẾ ĐỘ", "SELECT MODE"));
         var modeSel = MenuTex("btn_mode_selected");
         var modeNor = MenuTex("btn_mode_normal");
-        float y = py + 52;
+        float y = py + 26;
         bool m1 = modeSel != null && modeNor != null
             ? ImgBtn(new Rect(px + 18, y, pw - 36, 62), netDoubles ? modeNor : modeSel, "1 VS 1", 30)
             : Chip(new Rect(px + 18, y, pw - 36, 52), "1 VS 1", !netDoubles);
@@ -346,7 +459,7 @@ public partial class Game
             : Chip(new Rect(px + 18, y, pw - 36, 52), "2 VS 2", netDoubles);
         if (m2 && netHost) SetDoubles(true);
         y += 72;
-        ShadowText(new Rect(px, y, pw, 26), L("ĐỘ KHÓ BOT", "BOT DIFFICULTY"),
+        ShadowText(new Rect(px + 18, y, pw - 36, 26), L("ĐỘ KHÓ BOT", "BOT DIFFICULTY"),
             St(stMid, 16), Yellow);
         y += 28;
         var diffSel = MenuTex("btn_difficulty_selected");
@@ -356,8 +469,9 @@ public partial class Game
             var dr = new Rect(px + 14 + d * ((pw - 28) / 3f), y, (pw - 28) / 3f - 5, 44);
             string dn = langEN ? DiffNamesEn[d] : DiffNames[d].ToUpperInvariant();
             bool hit = diffSel != null && diffNor != null
-                ? ImgBtn(dr, d == selDiff ? diffSel : diffNor, dn, 15)
-                : Chip(dr, dn, d == selDiff, St(stBtn, 14));
+                ? ImgBtn(dr, d == selDiff ? diffSel : diffNor, dn,
+                    dn.Length > 5 ? 11 : 14, labelInset: 10)
+                : Chip(dr, dn, d == selDiff, St(stBtn, dn.Length > 5 ? 12 : 14));
             if (hit && netHost) { selDiff = d; SavePrefs(); netHelloT = 0f; }
         }
         y += 52;
@@ -365,13 +479,19 @@ public partial class Game
         var addR = new Rect(px + 18, y, pw - 36, 52);
         bool canAdd = netHost && HasEmptySeat;
         if (!canAdd) GUI.color = new Color(1, 1, 1, .45f);
-        bool addHit = addTex != null
-            ? ImgBtn(addR, addTex, L("THÊM BOT", "ADD BOT"), 20)
-            : BlueBtn(addR, "+ " + L("THÊM BOT", "ADD BOT"), St(stBtn, 18));
+        bool addHit;
+        if (addTex != null)
+        {
+            addHit = ImgBtn(addR, addTex);
+            // icon robot vẽ sẵn bên phải nút: chữ căn trong vùng trái icon
+            ShadowText(new Rect(addR.x + 12, addR.y, addR.width - 72, addR.height),
+                L("THÊM BOT", "ADD BOT"), St(stBtn, 20), Color.white);
+        }
+        else addHit = BlueBtn(addR, "+ " + L("THÊM BOT", "ADD BOT"), St(stBtn, 18));
         GUI.color = Color.white;
         if (addHit && canAdd) AddBot();
         y += 60;
-        ShadowText(new Rect(px, y, pw, 26), L("CHỌN MAP", "SELECT MAP"),
+        ShadowText(new Rect(px + 18, y, pw - 36, 26), L("CHỌN MAP", "SELECT MAP"),
             St(stMid, 16), Yellow);
         y += 28;
         var mapR = new Rect(px + 22, y, pw - 44, 76);
@@ -382,7 +502,7 @@ public partial class Game
         if (frameMap != null)
             GUI.DrawTexture(new Rect(mapR.x - 8, mapR.y - 8, mapR.width + 16, mapR.height + 16),
                 frameMap, ScaleMode.StretchToFill, true);
-        ShadowText(new Rect(mapR.x, mapR.yMax - 26, mapR.width, 24),
+        ShadowText(new Rect(mapR.x + 34, mapR.yMax - 26, mapR.width - 68, 24),
             World.Themes[selMap].name, St(stMid, 16), Color.white);
         if (netHost)
         {
@@ -408,36 +528,43 @@ public partial class Game
     // Cột phải: mã phòng, nhập mã, bạn bè, nút BẮT ĐẦU
     void DrawLobbyRight(Texture2D startTex, int max)
     {
-        float pw = 250, px = uiW - pw - 8, y = 64;
+        float pw = 250, px = uiW - pw - 8, y = 12;
         var barTex = MenuTex("bar_roomcode");
         var barR = new Rect(px, y, pw, 58);
         if (barTex != null) GUI.DrawTexture(barR, barTex, ScaleMode.StretchToFill, true);
         else Pill(barR, new Color(.04f, .16f, .34f, .9f));
-        ShadowText(new Rect(px + 14, y + 4, 92, 50), L("MÃ PHÒNG", "ROOM"),
-            St(stMid, 15, align: TextAnchor.MiddleLeft), Yellow);
-        ShadowText(new Rect(px + 96, y + 2, 104, 54),
-            netCode == "" ? "------" : netCode, St(stBig, 26), Color.white);
+        // bar_roomcode có sẵn icon người ở mép trái (khoảng px+14..px+44):
+        // nhãn xếp hai dòng ngay phải icon, mã phòng ở giữa, icon sao chép
+        // tách riêng ở đầu phải — ba vùng không đè nhau
+        ShadowText(new Rect(px + 50, y + 4, 62, 50), L("MÃ\nPHÒNG", "ROOM"),
+            St(stMid, 13, align: TextAnchor.MiddleLeft), Yellow);
+        ShadowText(new Rect(px + 114, y + 2, 86, 54),
+            netCode == "" ? "------" : netCode, St(stBig, 24), Color.white);
         var copyTex = MenuTex("icon_copy");
         if (copyTex != null && netCode != "" &&
-            ImgBtn(new Rect(px + pw - 50, y + 7, 44, 44), copyTex))
+            ImgBtn(new Rect(px + pw - 46, y + 9, 40, 40), copyTex))
         { GUIUtility.systemCopyBuffer = netCode; Toast(L("Đã sao chép mã phòng", "Room code copied")); }
         y += 64;
-        netJoinCode = GUI.TextField(new Rect(px, y, pw - 92, 42),
-            netJoinCode.ToUpperInvariant(), 6,
-            new GUIStyle(GUI.skin.textField) { fontSize = 22, alignment = TextAnchor.MiddleCenter });
-        if (BlueBtn(new Rect(px + pw - 84, y, 84, 42), L("VÀO", "JOIN"), St(stBtn, 17)))
+        // thanh nhập mã như demo: một thanh dài, nhãn nằm trong thanh
+        // khi chưa gõ, nút VÀO ở đầu phải thanh
+        netJoinCode = DarkTextField(new Rect(px, y, pw - 92, 46),
+            netJoinCode.ToUpperInvariant(), 6);
+        if (netJoinCode == "")
+            ShadowText(new Rect(px + 14, y, pw - 120, 46),
+                L("NHẬP MÃ PHÒNG", "ENTER ROOM CODE"),
+                St(stMid, 15, align: TextAnchor.MiddleLeft),
+                new Color(.62f, .88f, 1f, .75f));
+        if (BlueBtn(new Rect(px + pw - 84, y, 84, 46), L("VÀO", "JOIN"), St(stBtn, 17)))
             NetJoinRoom();
-        y += 48;
-        ShadowText(new Rect(px, y, pw, 22), L("NHẬP MÃ PHÒNG", "ENTER ROOM CODE"),
-            St(stSmall, 12), new Color(1, 1, 1, .8f));
-        y += 24;
+        y += 62;
         // bạn bè: panel không chữ + hàng mời như menu
-        float fh = 216;
+        float fh = 240;
         var panelF = MenuTex("panel_friends_notext");
         if (panelF != null) GUI.DrawTexture(new Rect(px, y, pw, fh), panelF, ScaleMode.StretchToFill, true);
         else Panel(new Rect(px, y, pw, fh), new Color(.04f, .16f, .34f, .88f));
-        ShadowText(new Rect(px, y + 8, pw, 28), L("BẠN BÈ", "FRIENDS"), St(stBig, 19), Color.white);
-        float fy = y + 42;
+        DarkenLobbyPanel(new Rect(px, y, pw, fh));
+        LobbyTab(new Rect(px, y, pw, fh), L("BẠN BÈ", "FRIENDS"));
+        float fy = y + 26;
         if (string.IsNullOrEmpty(firebaseUid))
         {
             ShadowText(new Rect(px + 14, fy + 26, pw - 28, 52),
@@ -454,8 +581,8 @@ public partial class Game
             foreach (var f in invites)
             {
                 if (shown >= 3) break;
-                if (DrawMenuFriendRow(px - 18, fy, pw + 36, f.name + L(" rủ chơi", " invites you"),
-                        L("VÀO", "JOIN"), inviteTex))
+                if (DrawMenuFriendRow(px, fy, pw, f.name + L(" rủ chơi", " invites you"),
+                        L("VÀO", "JOIN"), inviteTex, glassRow: true))
                 {
                     netJoinCode = f.room; NetJoinRoom();
                     invites.Remove(f);
@@ -467,8 +594,15 @@ public partial class Game
             foreach (var f in friends)
             {
                 if (shown >= 3) break;
-                if (DrawMenuFriendRow(px - 18, fy, pw + 36, f.name, L("Mời", "Invite"), inviteTex))
-                { Invite(f); return; }
+                if (DrawMenuFriendRow(px, fy, pw, f.name, L("Mời", "Invite"), inviteTex, glassRow: true))
+                {
+                    if (CanInviteMore) Invite(f);
+                    else Toast(netDoubles
+                        ? L("Phòng 2v2 đã đủ 4 người", "2v2 room is full (4 players)")
+                        : L("Phòng 1v1 đã đủ 2 người — chọn 2v2 để mời thêm",
+                            "1v1 room is full — switch to 2v2 to invite more"));
+                    return;
+                }
                 fy += 56; shown++;
             }
             if (shown == 0)
@@ -494,15 +628,15 @@ public partial class Game
                 StartLobby();
                 return;
             }
-            ShadowText(new Rect(px - 30, y - 26, pw + 60, 24),
+            ShadowText(new Rect(px, y - 26, pw, 24),
                 HasHumanOpponent
-                    ? L("Đã có người thật — trận online!", "Real player in — online match!")
-                    : L("Chưa có người thật: chơi với bot, phòng mở tới khi bắt đầu",
-                        "No real player yet: play bots, room stays open until start"),
-                St(stSmall, 13), Color.white);
+                    ? L("Đã có người thật — online!", "Real player in — online!")
+                    : L("Chơi với bot · phòng đang mở",
+                        "Play bots · room is open"),
+                St(stSmall, 13), CyanLight);
         }
         else
-            ShadowText(new Rect(px - 20, y + 30, pw + 40, 52),
+            ShadowText(new Rect(px, y + 30, pw, 52),
                 L("Chờ chủ phòng\nbắt đầu...", "Waiting for host\nto start..."),
                 St(stBig, 22), Color.white);
     }
@@ -627,17 +761,15 @@ public partial class Game
         float bwBadge = Mathf.Min(r.width - 14, 16 + badge.Length * bfs * .62f);
         var badgeR = new Rect(r.x + 6, r.y + 6, bwBadge, 15);
         RoundRect(badgeR, new Color(1, 1, 1, .92f), 7.5f);
-        GUI.color = Color.Lerp(col, Color.black, .25f);
-        GUI.Label(badgeR, badge, St(stMid, bfs));
-        GUI.color = Color.white;
+        Text(new Rect(badgeR.x + 4, badgeR.y, badgeR.width - 8, badgeR.height),
+            badge, St(stMid, bfs), Color.Lerp(col, Color.black, .25f));
         // tên + class chữ thật, căn trái trong thanh tên
         int fs = r.width >= 84 ? 12 : r.width >= 64 ? 11 : 10;
         ShadowText(new Rect(bar.x + 7, bar.y + 1, bar.width - 12, 16),
             Chars[i].name, St(stMid, fs, align: TextAnchor.MiddleLeft), Color.white);
-        GUI.color = new Color(1, 1, 1, .85f);
-        GUI.Label(new Rect(bar.x + 7, bar.y + bar.height - 12, bar.width - 30, 11),
-            cls.ToUpperInvariant(), St(stMid, 8, align: TextAnchor.MiddleLeft));
-        GUI.color = Color.white;
+        Text(new Rect(bar.x + 7, bar.y + bar.height - 12, bar.width - 34, 11),
+            cls.ToUpperInvariant(), St(stMid, 8, align: TextAnchor.MiddleLeft),
+            new Color(1, 1, 1, .85f));
         // 3 chấm trang trí góc phải thanh tên
         for (int d = 0; d < 3; d++)
             RoundRect(new Rect(bar.xMax - 24 + d * 7, bar.yMax - 9, 4, 4),
@@ -651,18 +783,22 @@ public partial class Game
         bool canPickBot = netHost && seats.Count > 1 && seats[1].bot;
         int curChar = lobbyPickBotChar && canPickBot ? seats[1].ch : selChar;
         float gap = 10;
-        float cw = Mathf.Min(92f, (uiW - 548 - (Chars.Length - 1) * gap) / Chars.Length);
-        float chh = 122; // tỉ lệ thẻ mẫu 2 dọc hơn mẫu A
+        float cw = Mathf.Min(88f, (uiW - 548 - (Chars.Length - 1) * gap) / Chars.Length);
+        float chh = 112; // tỉ lệ thẻ mẫu 2 dọc hơn mẫu A
         float total = Chars.Length * cw + (Chars.Length - 1) * gap;
-        float x0 = uiW / 2 - total / 2;
+        // đáy giữa-trái như demo: sát panel trái, chừa cột phải cho BẮT ĐẦU
+        float x0 = 292;
         // Panel bao ngoài: PNG panel_character_notext tái tổ hợp họa
         // tiết từ panel_mode_notext (góc cắt chéo, tab lông cầu) cùng
         // phong cách panel chế độ/bạn bè. Thiếu asset thì fallback
         // panel vẽ tay cũ, không crash.
-        var panel = new Rect(x0 - 30, UH - chh - 96, total + 60, chh + 96);
+        var panel = new Rect(x0 - 30, UH - chh - 80, total + 60, chh + 80);
         var panelChar = MenuTex("panel_character_notext");
         if (panelChar != null)
+        {
             GUI.DrawTexture(panel, panelChar, ScaleMode.StretchToFill, true);
+            DarkenLobbyPanel(panel);
+        }
         else
         {
             RoundRect(panel, new Color(.35f, .85f, 1f, .95f), 18);
@@ -674,7 +810,7 @@ public partial class Game
                 new Color(.05f, .20f, .48f, .92f), 8);
         }
         // Tiêu đề text thật trên tab, né lông cầu góc trái
-        ShadowText(new Rect(panel.x + 64, panel.y + 14, 190, 28),
+        ShadowText(new Rect(panel.x + 60, panel.y + 14, canPickBot ? 176 : panel.width - 84, 28),
             L("CHỌN NHÂN VẬT", "CHOOSE CHARACTER"),
             St(stMid, 15, align: TextAnchor.MiddleLeft), Color.white);
         if (canPickBot)
@@ -687,7 +823,7 @@ public partial class Game
                     L("Bot đối thủ", "Opponent bot"), lobbyPickBotChar, St(stBtn, 13)))
                 lobbyPickBotChar = true;
         }
-        float y0 = panel.y + 64;
+        float y0 = panel.y + 56;
         for (int i = 0; i < Chars.Length; i++)
         {
             var r = new Rect(x0 + i * (cw + gap), y0, cw, chh);

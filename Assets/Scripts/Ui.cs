@@ -60,14 +60,16 @@ public partial class Game
         texRound = RoundedTex(96, 26);
         texCircle = RoundedTex(96, 47);
         texPill = RoundedTex(96, 47);
-        stTitle = new GUIStyle { fontSize = 50, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        stBig = new GUIStyle { fontSize = 27, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        stMid = new GUIStyle { fontSize = 19, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        stSmall = new GUIStyle { fontSize = 15, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+        // padding 0 + không wrap: chữ căn đúng tâm rect được giao,
+        // không bị padding mặc định của GUIStyle đẩy lệch khỏi panel/nút
+        stTitle = new GUIStyle { fontSize = 50, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, padding = new RectOffset(), wordWrap = false, clipping = TextClipping.Overflow };
+        stBig = new GUIStyle(stTitle) { fontSize = 27 };
+        stMid = new GUIStyle(stTitle) { fontSize = 19 };
+        stSmall = new GUIStyle(stTitle) { fontSize = 15 };
         stBtn = new GUIStyle(stBig) { fontSize = 24 };
         stBtnSmall = new GUIStyle(stMid) { fontSize = 17 };
-        stLogo = new GUIStyle { fontSize = 58, fontStyle = FontStyle.BoldAndItalic, alignment = TextAnchor.MiddleCenter };
-        stLogo2 = new GUIStyle { fontSize = 42, fontStyle = FontStyle.BoldAndItalic, alignment = TextAnchor.MiddleCenter };
+        stLogo = new GUIStyle(stTitle) { fontSize = 58, fontStyle = FontStyle.BoldAndItalic };
+        stLogo2 = new GUIStyle(stTitle) { fontSize = 42, fontStyle = FontStyle.BoldAndItalic };
         stInvisible = new GUIStyle();
     }
     void Panel(Rect r, Color c)
@@ -93,6 +95,85 @@ public partial class Game
         GUI.DrawTexture(r, texCircle, ScaleMode.StretchToFill, true);
         GUI.color = Color.white;
     }
+    // Avatar cắt tròn thật: tạo bản copy mask alpha hình tròn (cache theo
+    // texture nguồn) để ảnh Google vuông nền trắng không tràn khung tròn.
+    readonly Dictionary<Texture2D, Texture2D> circleMaskCache =
+        new Dictionary<Texture2D, Texture2D>();
+    Texture2D CircleMasked(Texture2D src)
+    {
+        if (src == null) return null;
+        if (circleMaskCache.TryGetValue(src, out var cached) && cached != null)
+            return cached;
+        try
+        {
+            int side = Mathf.Min(Mathf.Min(src.width, src.height), 256);
+            int ox = (src.width - Mathf.Min(src.width, src.height)) / 2;
+            int oy = (src.height - Mathf.Min(src.width, src.height)) / 2;
+            int crop = Mathf.Min(src.width, src.height);
+            var px = src.GetPixels(ox, oy, crop, crop);
+            var small = new Texture2D(side, side, TextureFormat.RGBA32, false);
+            var outPx = new Color[side * side];
+            float c = (side - 1) / 2f, rad = side / 2f;
+            for (int y = 0; y < side; y++) for (int x = 0; x < side; x++)
+            {
+                int sx = Mathf.Min(crop - 1, x * crop / side);
+                int sy = Mathf.Min(crop - 1, y * crop / side);
+                var col = px[sy * crop + sx];
+                float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c));
+                col.a *= Mathf.Clamp01(rad - d + .5f);
+                outPx[y * side + x] = col;
+            }
+            small.SetPixels(outPx); small.Apply();
+            circleMaskCache[src] = small;
+            return small;
+        }
+        catch { return src; } // texture không đọc được: vẽ như cũ, khung che mép
+    }
+    void DrawCircleAvatar(Rect r, Texture2D tex)
+    {
+        var m = CircleMasked(tex);
+        if (m != null) GUI.DrawTexture(r, m, ScaleMode.ScaleAndCrop, true);
+    }
+    // Panel kính MenuV2: ruột xanh đậm trong nhẹ, viền cyan nét, vệt bóng
+    // trên — đồng bộ panel menu/lobby/cài đặt, thay panel trắng cũ.
+    void GlassPanel(Rect r)
+    {
+        Panel(new Rect(r.x, r.y + 7, r.width, r.height), new Color(0, .05f, .12f, .45f));
+        Panel(new Rect(r.x - 2, r.y - 2, r.width + 4, r.height + 4), CyanBorder);
+        Panel(r, new Color(.03f, .12f, .26f, .90f));
+        Panel(new Rect(r.x + 10, r.y + 6, r.width - 20, 54),
+            new Color(.35f, .75f, 1f, .13f));
+    }
+    // Nút MenuV2 (btn_primary/btn_secondary + pressed), thiếu asset
+    // fallback nút gradient cũ.
+    bool MenuV2Btn(Rect r, string label, bool primary = true, int font = 18)
+    {
+        if (MenuTex(primary ? "btn_primary" : "btn_secondary") != null)
+            return CtrlBtn(r, label,
+                primary ? "btn_primary" : "btn_secondary",
+                primary ? "btn_primary_pressed" : "btn_secondary_pressed", font);
+        return primary ? OrangeBtn(r, label, St(stBtn, font))
+                       : BlueBtn(r, label, St(stBtn, font));
+    }
+    // Ô nhập chữ trên panel kính: nền xanh đậm, chữ cyan nhạt, viền cyan.
+    GUIStyle darkFieldStyle;
+    string DarkTextField(Rect r, string val, int maxLen)
+    {
+        if (darkFieldStyle == null)
+            darkFieldStyle = new GUIStyle(GUI.skin.textField)
+            {
+                fontSize = 24, alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold, padding = new RectOffset(8, 8, 0, 0),
+                wordWrap = false, clipping = TextClipping.Overflow,
+            };
+        darkFieldStyle.normal.textColor = CyanLight;
+        darkFieldStyle.focused.textColor = Color.white;
+        GlassPill(r, new Color(.02f, .08f, .18f, .92f), CyanBorder);
+        GUI.color = new Color(.10f, .28f, .48f, .55f);
+        val = GUI.TextField(r, val, maxLen, darkFieldStyle);
+        GUI.color = Color.white;
+        return val;
+    }
     // panel trắng kiểu cũ: bóng mềm + viền trắng
     void WhitePanel(Rect r)
     {
@@ -115,8 +196,28 @@ public partial class Game
         }
         return s;
     }
+    // Co font tự động khi chữ dài hơn rect (Việt/Anh, tên người chơi):
+    // đo từng dòng bằng CalcSize, giảm cỡ tới khi vừa bề ngang + chiều cao.
+    GUIStyle FitStyle(Rect r, string s, GUIStyle st)
+    {
+        if (string.IsNullOrEmpty(s) || r.width <= 4 || r.height <= 4) return st;
+        int size = st.fontSize > 0 ? st.fontSize : 16;
+        var lines = s.Split('\n');
+        while (size > 9)
+        {
+            var cand = St(st, size, align: st.alignment, style: st.fontStyle);
+            float needW = 0;
+            foreach (var ln in lines)
+                needW = Mathf.Max(needW, cand.CalcSize(new GUIContent(ln)).x);
+            float needH = cand.CalcSize(new GUIContent("Ag")).y * lines.Length;
+            if (needW <= r.width && needH <= r.height + 4) return cand;
+            size--;
+        }
+        return St(st, size, align: st.alignment, style: st.fontStyle);
+    }
     void Text(Rect r, string s, GUIStyle st, Color col)
     {
+        st = FitStyle(r, s, st);
         var old = st.normal.textColor;
         st.normal.textColor = col;
         GUI.Label(r, s, st);
@@ -124,6 +225,7 @@ public partial class Game
     }
     void ShadowText(Rect r, string s, GUIStyle st, Color col)
     {
+        st = FitStyle(r, s, st);
         var old = st.normal.textColor;
         st.normal.textColor = new Color(0, .12f, .25f, .55f);
         GUI.Label(new Rect(r.x + 1.5f, r.y + 2, r.width, r.height), s, st);
@@ -147,11 +249,11 @@ public partial class Game
             var ir = new Rect(r.x + 18,  // icon sát mép trái, không đè chữ
                 r.y + (r.height - isz) / 2, isz, isz);
             // dịch chữ sang phải một chút khi có icon
-            tx = r.x + isz * .55f;
+            tx = r.x + 18 + isz + 8;
             var it = Icon(icon);
             if (it != null) GUI.DrawTexture(ir, it);
         }
-        ShadowText(new Rect(tx, r.y, r.width - (tx - r.x), r.height), label, st ?? stBtn, Color.white);
+        ShadowText(new Rect(tx, r.y, r.width - (tx - r.x) - 14, r.height), label, st ?? stBtn, Color.white);
         return GUI.Button(r, "", stInvisible);
     }
     bool OrangeBtn(Rect r, string label, GUIStyle st = null, string icon = null)
@@ -193,7 +295,7 @@ public partial class Game
         Pill(new Rect(r.x - 2, r.y - 2, r.width + 4, r.height + 4), new Color(.65f, .85f, 1f, .8f));
         Pill(r, new Color(1, 1, 1, .95f));
         Pill(new Rect(r.x + 8, r.y + 4, r.width - 16, r.height * .34f), new Color(1, 1, 1, .55f));
-        Text(r, label, st ?? stBtnSmall, new Color(.09f, .31f, .49f));
+        Text(new Rect(r.x + 12, r.y, r.width - 24, r.height), label, st ?? stBtnSmall, new Color(.09f, .31f, .49f));
         return GUI.Button(r, "", stInvisible);
     }
     // pill trắng chữ navy như nút NHÂN VẬT trong ảnh menu anh gửi
@@ -211,7 +313,7 @@ public partial class Game
             GUI.DrawTexture(new Rect(r.x + 22, r.y + (r.height - isz) / 2, isz, isz), it);
             GUI.color = Color.white;
         }
-        Text(new Rect(r.x + 34, r.y, r.width - 40, r.height), label,
+        Text(new Rect(r.x + 22 + isz + 8, r.y, r.width - 22 - isz - 22, r.height), label,
             St(stBtn, 20), Navy);
         return GUI.Button(r, "", stInvisible);
     }
@@ -222,13 +324,13 @@ public partial class Game
             Pill(new Rect(r.x, r.y + 4, r.width, r.height), OrangeDark);
             Pill(new Rect(r.x - 2, r.y - 2, r.width + 4, r.height + 4), Color.white);
             Pill(r, ChipSel);
-            Text(r, label, st ?? stBtnSmall, OrangeDark);
+            Text(new Rect(r.x + 8, r.y, r.width - 16, r.height), label, st ?? stBtnSmall, OrangeDark);
         }
         else
         {
             Pill(new Rect(r.x, r.y + 3, r.width, r.height), new Color(.09f, .31f, .49f, .25f));
             Pill(r, ChipBg);
-            Text(r, label, st ?? stBtnSmall, new Color(.09f, .31f, .49f));
+            Text(new Rect(r.x + 8, r.y, r.width - 16, r.height), label, st ?? stBtnSmall, new Color(.09f, .31f, .49f));
         }
         return GUI.Button(r, "", stInvisible);
     }
@@ -280,9 +382,9 @@ public partial class Game
         var it = MenuTex("skill_icon_" + icon) ?? Icon(icon);
         if (it != null)
         {
-            float isz = r.width * .64f;
+            float isz = r.width * .66f;
             GUI.color = new Color(1, 1, 1, (dim ? .45f : .97f) * ba);
-            GUI.DrawTexture(new Rect(r.x + (r.width - isz) / 2, r.y + r.height * .05f, isz, isz), it);
+            GUI.DrawTexture(new Rect(r.x + (r.width - isz) / 2, r.y + (r.height - isz) / 2 - r.height * .04f, isz, isz), it);
             GUI.color = Color.white;
         }
         var ls = St(stSmall, Mathf.RoundToInt(r.width * .155f));
@@ -295,8 +397,12 @@ public partial class Game
             GUI.EndGroup();
             ShadowText(r, Mathf.CeilToInt(cdLeft).ToString(), St(stBig, Mathf.RoundToInt(r.width * .36f)), Color.white);
         }
-        ShadowText(new Rect(r.x - 8, r.y + r.height * .66f, r.width + 16, r.height * .30f),
-            label, ls,
+        // nhãn pill kính dưới vòng: rõ, không chật trong vòng
+        float lw = Mathf.Max(r.width * .92f, label.Length * r.width * .115f + 14);
+        var lr = new Rect(r.x + r.width / 2 - lw / 2, r.y + r.height * .86f, lw, r.height * .30f);
+        GlassPill(lr, new Color(.03f, .12f, .26f, .68f * ba),
+            new Color(tint.r, tint.g, tint.b, .75f * ba));
+        ShadowText(lr, label, ls,
             dim ? new Color(1, 1, 1, .55f * ba) : new Color(1, 1, 1, ba));
         return GUI.Button(r, "", stInvisible);
     }
@@ -329,9 +435,10 @@ public partial class Game
         // chạm lưới, hết thể lực...) ẩn hẳn cho đỡ rối màn hình.
         if (toastT > 0 && toast != "" && (screen != Scr.Match || IsImportantToast(toast)))
         {
-            var r = new Rect(uiW / 2 - 270, UH - 108, 540, 46);
+            float tw2 = Mathf.Clamp(toast.Length * 11f + 56, 300, Mathf.Min(760, uiW - 40));
+            var r = new Rect(uiW / 2 - tw2 / 2, UH - 108, tw2, 46);
             GlassPill(r, GlassFill, CyanBorder);
-            ShadowText(r, toast, stMid, Color.white);
+            ShadowText(new Rect(r.x + 16, r.y, r.width - 32, r.height), toast, stMid, Color.white);
         }
     }
 
@@ -370,17 +477,19 @@ public partial class Game
         int ping = DisplayPingMs;
         if (ping >= 0 && (screen == Scr.Match || screen == Scr.Online || screen == Scr.VS))
         {
-            var pr = new Rect(uiW - 172, screen == Scr.Online ? 76 : 64, 158, 32);
+            var pr = screen == Scr.Online
+                ? new Rect(uiW - 432, 16, 158, 32) // trái thanh mã phòng, không che mã
+                : new Rect(uiW - 172, 64, 158, 32);
             GlassPill(pr, GlassFill, CyanBorder);
             Color pc = ping < 100 ? new Color(.35f, .95f, .45f)
                 : ping < 200 ? new Color(1f, .85f, .25f) : new Color(1f, .4f, .3f);
-            ShadowText(pr, "● PING " + ping + " ms", St(stMid, 16), pc);
+            ShadowText(new Rect(pr.x + 10, pr.y, pr.width - 20, pr.height), "● PING " + ping + " ms", St(stMid, 16), pc);
         }
         if (netAlert != "")
         {
             var ar = new Rect(uiW / 2 - 340, 98, 680, 40);
             GlassPill(ar, new Color(.45f, .06f, .10f, .88f), new Color(1f, .45f, .4f, .9f));
-            ShadowText(ar, netAlert, St(stMid, 16), Color.white);
+            ShadowText(new Rect(ar.x + 18, ar.y, ar.width - 36, ar.height), netAlert, St(stMid, 16), Color.white);
         }
     }
 
@@ -458,11 +567,11 @@ public partial class Game
         Pill(new Rect(chip.x, chip.y + 4, chip.width, chip.height), new Color(0, .15f, .3f, .25f));
         Pill(chip, new Color(1, 1, 1, .94f));
         Circle(new Rect(24, 20, 42, 42), new Color(.98f, .88f, .68f));
-        if (googleAvatarTex != null) GUI.DrawTexture(new Rect(24, 20, 42, 42), googleAvatarTex);
+        if (googleAvatarTex != null) DrawCircleAvatar(new Rect(24, 20, 42, 42), googleAvatarTex);
         else ShadowText(new Rect(24, 18, 42, 42), "●",
             St(stSmall, 22), new Color(.15f, .45f, .95f));
         var ls = new GUIStyle(stMid) { alignment = TextAnchor.MiddleLeft, fontSize = 17 };
-        Text(new Rect(78, 17, 112, 30), playerName, new GUIStyle(ls) { fontSize = 20 }, Navy);
+        Text(new Rect(78, 17, 100, 30), playerName, new GUIStyle(ls) { fontSize = 20 }, Navy);
         var ls2 = new GUIStyle(stSmall) { alignment = TextAnchor.MiddleLeft, fontSize = 13 };
         Pill(new Rect(184, 27, 66, 28), Orange);
         Text(new Rect(184, 27, 66, 28), "Lv." + level,
@@ -489,11 +598,26 @@ public partial class Game
     bool MapThumbBtn(Rect r, int i, bool showName, float alpha = 1f)
     {
         bool sel = i == selMap;
-        var frameCol = sel ? Orange : new Color(1, 1, 1, .92f); frameCol.a *= alpha;
-        Panel(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6), frameCol);
         var tex = MapThumb(i);
         if (tex != null) { GUI.color = new Color(1, 1, 1, alpha); GUI.DrawTexture(r, tex, ScaleMode.ScaleAndCrop); GUI.color = Color.white; }
         else { var g = World.Themes[i].grass; g.a *= alpha; Panel(r, g); }
+        // khung MenuV2 (frame_map) đè lên thumbnail; thiếu asset viền cyan/vàng
+        var frameMap = MenuTex("frame_map");
+        if (frameMap != null)
+        {
+            GUI.color = sel ? new Color(1f, .85f, .35f, alpha)
+                            : new Color(1, 1, 1, alpha);
+            GUI.DrawTexture(new Rect(r.x - 7, r.y - 7, r.width + 14, r.height + 14),
+                frameMap, ScaleMode.StretchToFill, true);
+            GUI.color = Color.white;
+        }
+        else
+        {
+            var frameCol = sel ? GoldSoft : CyanBorder; frameCol.a *= alpha;
+            Panel(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6), frameCol);
+            if (tex != null)
+            { GUI.color = new Color(1, 1, 1, alpha); GUI.DrawTexture(r, tex, ScaleMode.ScaleAndCrop); GUI.color = Color.white; }
+        }
         if (showName)
         {
             var nr = new Rect(r.x, r.y + r.height - 21, r.width, 21);
@@ -665,12 +789,57 @@ public partial class Game
             new Rect(sideW / uiW, 1 - 96f / UH, 1 - sideW * 2 / uiW, 96f / UH));
         if (alpha < 1f) GUI.color = Color.white;
     }
+    // Nền lobby phủ toàn màn hình như demo: một cảnh thống nhất,
+    // hai bên/trên/dưới đậm, giữa mờ dần để sân + nhân vật 3D hòa
+    // vào nền (IMGUI vẽ đè cảnh 3D nên không phủ đặc ở giữa),
+    // kèm vignette tối nhẹ hai bên — hết cảm giác khung inset.
+    void DrawLobbyBgBlend(Texture2D bg)
+    {
+        if (bg == null) return;
+        float scale = Mathf.Max(uiW / bg.width, UH / bg.height);
+        float dw = bg.width * scale, dh = bg.height * scale;
+        float ox = (uiW - dw) / 2, oy = (UH - dh) / 2;
+        const int strips = 64;
+        float sw = uiW / strips;
+        for (int i = 0; i < strips; i++)
+        {
+            float x = i * sw, cx = x + sw / 2;
+            float d = Mathf.Abs(cx - uiW / 2) / (uiW / 2); // 0 giữa, 1 mép
+            float a = Mathf.SmoothStep(.06f, .97f, Mathf.Clamp01((d - .34f) / .34f));
+            GUI.color = new Color(1, 1, 1, a);
+            GUI.DrawTextureWithTexCoords(new Rect(x, 0, sw + 1, UH), bg,
+                new Rect((x - ox) / dw, 1 - (UH - oy) / dh, sw / dw, UH / dh));
+            // vignette tối hai bên, mạnh ở mép, tắt dần vào giữa
+            GUI.color = new Color(.01f, .04f, .10f, .34f * Mathf.Clamp01((d - .45f) / .55f));
+            GUI.DrawTexture(new Rect(x, 0, sw + 1, UH), texWhite);
+        }
+        // dải trên (logo) + dưới (thẻ nhân vật): nền đậm dần ra mép
+        const int rows = 18;
+        for (int i = 0; i < rows; i++)
+        {
+            float t = i / (float)rows;
+            float yTop = t * 150, rh = 150f / rows + 1;
+            GUI.color = new Color(1, 1, 1, .82f * (1 - t) * (1 - t));
+            GUI.DrawTextureWithTexCoords(new Rect(0, yTop, uiW, rh), bg,
+                new Rect(-ox / dw, 1 - (yTop + rh - oy) / dh, uiW / dw, rh / dh));
+            float yBot = UH - (i + 1) * (120f / rows);
+            GUI.color = new Color(1, 1, 1, .55f * (1 - t) * (1 - t));
+            GUI.DrawTextureWithTexCoords(new Rect(0, yBot, uiW, 120f / rows + 1), bg,
+                new Rect(-ox / dw, 1 - (yBot + 120f / rows - oy) / dh, uiW / dw, (120f / rows) / dh));
+        }
+        GUI.color = Color.white;
+    }
     // nút ảnh: vẽ texture + vùng bấm; nhãn text thật đè lên nếu có
-    bool ImgBtn(Rect r, Texture2D tex, string label = null, int fontSize = 20)
+    bool ImgBtn(Rect r, Texture2D tex, string label = null, int fontSize = 20,
+        float labelInset = 0)
     {
         if (tex != null) GUI.DrawTexture(r, tex, ScaleMode.StretchToFill, true);
         if (label != null)
-            ShadowText(r, label, St(stBtn, fontSize), Color.white);
+        {
+            float ins = labelInset > 0 ? labelInset : Mathf.Clamp(r.width * .08f, 10, 26);
+            ShadowText(new Rect(r.x + ins, r.y,
+                r.width - ins * 2, r.height), label, St(stBtn, fontSize), Color.white);
+        }
         return GUI.Button(r, "", stInvisible);
     }
     void DrawMenu()
@@ -705,18 +874,27 @@ public partial class Game
         else Pill(bar, new Color(.04f, .16f, .34f, .88f));
         var av = new Rect(bar.x + 16, bar.y + 30, 78, 78);
         Circle(av, new Color(.98f, .88f, .68f));
-        if (googleAvatarTex != null) GUI.DrawTexture(av, googleAvatarTex, ScaleMode.ScaleAndCrop);
+        if (googleAvatarTex != null) DrawCircleAvatar(av, googleAvatarTex);
         else ShadowText(av, "●", St(stBig, 34), new Color(.15f, .45f, .95f));
         var frameAv = MenuTex("frame_avatar");
         if (frameAv != null) GUI.DrawTexture(new Rect(av.x - 6, av.y - 6, av.width + 12, av.height + 12), frameAv);
-        ShadowText(new Rect(bar.x + 108, bar.y + 26, 224, 36), playerName,
+        ShadowText(new Rect(bar.x + 116, bar.y + 24, 216, 36), playerName,
             St(stBig, 25, align: TextAnchor.MiddleLeft), Color.white);
-        ShadowText(new Rect(bar.x + 108, bar.y + 62, 70, 26), "Lv. " + level,
-            St(stMid, 17, align: TextAnchor.MiddleLeft), Yellow);
-        var xpTrack = new Rect(bar.x + 168, bar.y + 68, 156, 13);
-        Pill(xpTrack, new Color(.02f, .08f, .18f, .85f));
+        ShadowText(new Rect(bar.x + 116, bar.y + 62, 56, 26), "Lv. " + level,
+            St(stMid, 18, align: TextAnchor.MiddleLeft), GoldSoft);
+        var xpTrack = new Rect(bar.x + 176, bar.y + 67, 148, 15);
+        Pill(new Rect(xpTrack.x - 1.5f, xpTrack.y - 1.5f,
+            xpTrack.width + 3, xpTrack.height + 3), CyanBorder);
+        Pill(xpTrack, new Color(1, 1, 1, .22f));
         float xf = Mathf.Clamp01(xp / (float)Mathf.Max(1, level * 100));
-        if (xf > .03f) Pill(new Rect(xpTrack.x, xpTrack.y, xpTrack.width * xf, xpTrack.height), BlueHi);
+        if (xf > .03f)
+        {
+            Pill(new Rect(xpTrack.x, xpTrack.y, xpTrack.width * xf, xpTrack.height), BlueHi);
+            Pill(new Rect(xpTrack.x + 3, xpTrack.y + 2,
+                Mathf.Max(0, xpTrack.width * xf - 6), 5), new Color(1, 1, 1, .55f));
+        }
+        ShadowText(new Rect(xpTrack.x, xpTrack.y - 1, xpTrack.width, xpTrack.height + 2),
+            xp + "/" + (level * 100) + " XP", St(stSmall, 11), Color.white);
         if (GUI.Button(bar, "", stInvisible)) screen = Scr.Profile;
 
         // --- logo giữa trên ---
@@ -758,15 +936,19 @@ public partial class Game
         var playR = new Rect(uiW / 2 - pw / 2, UH - ph - 18, pw, ph);
         if (ImgBtn(playR, btnPlay)) { OpenOnline(); NetCreateRoom(); return; } // lobby hợp nhất: vào phòng luôn
 
-        // --- nhân vật + cộng đồng góc trái dưới ---
-        if (WhitePillBtn(new Rect(18, UH - 138, 300, 50),
-                L("NHÂN VẬT · ", "CHARACTER · ") + Chars[selChar].name, "people"))
-            screen = Scr.Select;
+        // --- cộng đồng góc trái dưới (nhân vật/map chọn trong lobby) ---
         var comTex = MenuTex("btn_community");
         var comR = new Rect(18, UH - 80, 216, 76);
-        bool comHit = comTex != null
-            ? ImgBtn(comR, comTex, L("CỘNG ĐỒNG", "COMMUNITY"), 19)
-            : WhitePillBtn(comR, L("CỘNG ĐỒNG", "COMMUNITY"), "people");
+        bool comHit;
+        if (comTex != null)
+        {
+            // icon người đã vẽ sẵn bên trái nút: chữ dịch phải, không đè icon
+            GUI.DrawTexture(comR, comTex, ScaleMode.StretchToFill, true);
+            ShadowText(new Rect(comR.x + 56, comR.y, comR.width - 68, comR.height),
+                L("CỘNG ĐỒNG", "COMMUNITY"), St(stBtn, 18), Color.white);
+            comHit = GUI.Button(comR, "", stInvisible);
+        }
+        else comHit = MenuV2Btn(comR, L("CỘNG ĐỒNG", "COMMUNITY"), false, 18);
         if (comHit) friendsOpen = true;
         int badge = requests.Count + invites.Count;
         if (badge > 0)
@@ -775,9 +957,6 @@ public partial class Game
             ShadowText(new Rect(comR.xMax - 16, comR.y - 6, 30, 30),
                 badge.ToString(), St(stSmall, 15), Color.white);
         }
-
-        // --- chọn map: thumbnail góc phải dưới cột bạn bè ---
-        DrawMenuMapPicker();
 
         ShadowText(new Rect(uiW - 130, UH - 26, 118, 20), "v" + HotStore.AppVersionName,
             St(stSmall, 13, align: TextAnchor.MiddleRight), new Color(1, 1, 1, .75f));
@@ -854,17 +1033,21 @@ public partial class Game
                 friendsOpen = true;
         }
     }
-    bool DrawMenuFriendRow(float px, float y, float pw, string name, string btn, Texture2D inviteTex)
+    bool DrawMenuFriendRow(float px, float y, float pw, string name, string btn, Texture2D inviteTex,
+        bool glassRow = false)
     {
+        if (glassRow) // hàng bạn bè pill kính như demo lobby
+            GlassPill(new Rect(px + 10, y + 2, pw - 20, 52),
+                new Color(.03f, .12f, .26f, .85f), CyanBorder);
         var av = new Rect(px + 16, y + 6, 46, 46);
         Circle(av, new Color(.16f, .42f, .78f, .95f));
         string ini = string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpperInvariant();
         ShadowText(av, ini, St(stMid, 20), Color.white);
         var frameAv = MenuTex("frame_avatar");
         if (frameAv != null) GUI.DrawTexture(new Rect(av.x - 3, av.y - 3, av.width + 6, av.height + 6), frameAv);
-        ShadowText(new Rect(px + 70, y, pw - 172, 58), name,
+        ShadowText(new Rect(px + 70, y, pw - 178, 58), name,
             St(stMid, 16, align: TextAnchor.MiddleLeft), Color.white);
-        var br = new Rect(px + pw - 104, y + 9, 92, 40);
+        var br = new Rect(px + pw - 100, y + 9, 88, 40);
         if (inviteTex != null) return ImgBtn(br, inviteTex, btn, 15);
         return BlueBtn(br, btn, St(stBtnSmall, 15));
     }
@@ -911,57 +1094,13 @@ public partial class Game
         if (DrawFriends()) return;
         // Menu như ảnh anh gửi: profile pill trái, logo graffiti sạch ở giữa
         // (không khung cam, không chữ chồng), gear phải, không nút Cập nhật;
-        // hai nhân vật đứng trên sân, CHƠI NGAY cam lớn + NHÂN VẬT pill trắng.
+        // hai nhân vật đứng trên sân, CHƠI cam lớn (nhân vật/map chọn trong lobby).
         TopBar(false);
         // logo ShuttleBreaker anh gửi (đã tách nền trong suốt)
         Logo(uiW / 2, 0, .84f);
         float bw = 420, by = UH - 104;
         if (PlayBtn(new Rect(uiW / 2 - bw / 2, by, bw, 78), L("CHƠI", "PLAY")))
         { OpenOnline(); NetCreateRoom(); }
-        if (WhitePillBtn(new Rect(uiW / 2 - 178, by - 66, 356, 52),
-                L("NHÂN VẬT · ", "CHARACTER · ") + Chars[selChar].name, "people"))
-            screen = Scr.Select;
-        // chọn map: chỉ hiện 1 thumbnail map đang chọn ở phải, bấm vào mới
-        // bung cột 5 map; chọn xong tự thu lại
-        float tw = 154, th = 64, tx = uiW - tw - 18, ty = 82;
-        // animation bung/thu: ease-out, từng thumbnail trượt + phóng + mờ dần
-        // so le nhau; đóng chạy ngược lại, không nhảy/pop.
-        if (Time.frameCount != mapPickerFrame)
-        {
-            mapPickerFrame = Time.frameCount;
-            float now = Time.realtimeSinceStartup;
-            float dt = mapPickerTime > 0 ? Mathf.Min(now - mapPickerTime, .05f) : 0f;
-            mapPickerTime = now;
-            mapPickerT = Mathf.MoveTowards(mapPickerT, mapPickerOpen ? 1f : 0f, dt / .34f);
-        }
-        if (mapPickerT <= .001f && !mapPickerOpen)
-        {
-            if (MapThumbBtn(new Rect(tx, ty, tw, th), selMap, true))
-                mapPickerOpen = true;
-            ShadowText(new Rect(tx + tw - 34, ty + 2, 30, 24), "▾",
-                St(stMid, 20), Yellow);
-        }
-        else
-        {
-            for (int i = 0; i < 5; i++)
-            {
-                float p = Mathf.Clamp01((mapPickerT - i * .07f) / .72f);
-                float e = 1f - Mathf.Pow(1f - p, 3f); // ease-out cubic
-                float sc = .82f + .18f * e;
-                float cx = tx + tw / 2f + 26f * (1f - e);
-                float cy = Mathf.Lerp(ty + th / 2f, ty + i * (th + 9) + th / 2f, e);
-                var r = new Rect(cx - tw * sc / 2f, cy - th * sc / 2f, tw * sc, th * sc);
-                bool clicked = MapThumbBtn(r, i, true, .15f + .85f * e);
-                if (clicked && mapPickerOpen && mapPickerT > .3f)
-                {
-                    if (i != selMap) SelectMap(i);
-                    mapPickerOpen = false; // chọn xong tự thu lại (animation ngược)
-                }
-            }
-            if (mapPickerT < .999f)
-                ShadowText(new Rect(tx + tw - 34, ty + 2, 30, 24), "▾",
-                    St(stMid, 20), new Color(1f, .82f, .12f, 1f - mapPickerT));
-        }
     }
 
     void DrawSelect()
@@ -1100,20 +1239,50 @@ public partial class Game
         return val;
     }
     float SliderRow(float x, float y, float w, string label, float val,
-        float labelW = 190, string valueText = null)
+        float labelW = 190, string valueText = null, bool dark = false)
     {
-        Text(new Rect(x, y, labelW, 38), label,
-            St(stMid, 17, align: TextAnchor.MiddleLeft), Ink);
+        var sliderTex = dark ? MenuTex("slider_track") : null;
+        if (dark)
+            ShadowText(new Rect(x, y, labelW, 38), label,
+                St(stMid, 16, align: TextAnchor.MiddleLeft), CyanLight);
+        else
+            Text(new Rect(x, y, labelW, 38), label,
+                St(stMid, 17, align: TextAnchor.MiddleLeft), Ink);
         var track = new Rect(x + labelW + 6, y + 13, w - labelW - 68, 12);
-        Pill(track, new Color(.86f, .92f, .96f));
-        if (val > .01f)
-            Pill(new Rect(track.x, track.y, track.width * val, track.height), OrangeHi);
+        if (sliderTex != null)
+        {
+            GUI.DrawTexture(new Rect(track.x, y + 6, track.width, 26),
+                sliderTex, ScaleMode.StretchToFill, true);
+            var fillTex = MenuTex("slider_fill");
+            if (fillTex != null && val > .01f)
+                GUI.DrawTextureWithTexCoords(
+                    new Rect(track.x, y + 6, track.width * val, 26), fillTex,
+                    new Rect(0, 0, val, 1));
+        }
+        else
+        {
+            Pill(track, dark ? new Color(1, 1, 1, .22f) : new Color(.86f, .92f, .96f));
+            if (val > .01f)
+                Pill(new Rect(track.x, track.y, track.width * val, track.height),
+                    dark ? BlueHi : OrangeHi);
+        }
         float kx = track.x + track.width * val;
-        Circle(new Rect(kx - 13, y + 6, 26, 26), OrangeDark);
-        Circle(new Rect(kx - 10, y + 9, 20, 20), Color.white);
-        Text(new Rect(x + w - 58, y, 58, 38),
-            valueText ?? (Mathf.RoundToInt(val * 100) + "%"),
-            St(stMid, 16, align: TextAnchor.MiddleRight), OrangeDark);
+        var knobTex = dark ? MenuTex("slider_knob") : null;
+        if (knobTex != null)
+            GUI.DrawTexture(new Rect(kx - 15, y + 4, 30, 30), knobTex);
+        else
+        {
+            Circle(new Rect(kx - 13, y + 6, 26, 26), dark ? CyanBorder : OrangeDark);
+            Circle(new Rect(kx - 10, y + 9, 20, 20), Color.white);
+        }
+        if (dark)
+            ShadowText(new Rect(x + w - 58, y, 58, 38),
+                valueText ?? (Mathf.RoundToInt(val * 100) + "%"),
+                St(stMid, 16, align: TextAnchor.MiddleRight), GoldSoft);
+        else
+            Text(new Rect(x + w - 58, y, 58, 38),
+                valueText ?? (Mathf.RoundToInt(val * 100) + "%"),
+                St(stMid, 16, align: TextAnchor.MiddleRight), OrangeDark);
         var hit = new Rect(track.x - 14, y, track.width + 28, 38);
         var e = Event.current;
         if ((e.type == EventType.MouseDown || e.type == EventType.MouseDrag) &&
@@ -1136,7 +1305,7 @@ public partial class Game
                 ? L("Đang chỉnh: ", "Editing: ") + (langEN ? BtnNamesEn[btnSel] : BtnNames[btnSel]) +
                   L(" · kéo trống = dời cả cụm", " · drag empty space = move whole cluster")
                 : L("Kéo trống = dời cả cụm · chạm nút để chỉnh riêng", "Drag empty space = move cluster · tap a button to edit it"),
-            St(stMid, 17), Yellow);
+            St(stMid, 17), GoldSoft);
         // ---- nhận kéo TRƯỚC khi vẽ nút (khỏi nút tự nhận click) ----
         var e = Event.current;
         if (e.type == EventType.MouseDown && e.mousePosition.y > 96 && e.mousePosition.y < UH - 70 &&
@@ -1188,43 +1357,43 @@ public partial class Game
                 langEN ? BtnNamesEn[btnSel] : BtnNames[btnSel], St(stMid, 18), Yellow);
         }
         // ---- panel trái gọn: cỡ chung + cỡ riêng + độ trong suốt ----
-        WhitePanel(new Rect(18, 108, 352, 212));
+        GlassPanel(new Rect(18, 108, 352, 212));
         float nv = SliderRow(34, 122, 320, L("Cỡ tất cả", "All size"), btnScale, 104,
-            Mathf.RoundToInt((.75f + btnScale * .55f) * 100) + "%");
+            Mathf.RoundToInt((.75f + btnScale * .55f) * 100) + "%", dark: true);
         if (Mathf.Abs(nv - btnScale) > .001f) { btnScale = nv; prefsDirty = true; }
         if (btnSel >= 0)
         {
             nv = SliderRow(34, 172, 320,
                 L("Cỡ ", "Size ") + (langEN ? BtnNamesEn[btnSel] : BtnNames[btnSel]),
                 btnPerSz[btnSel], 104,
-                Mathf.RoundToInt((.6f + btnPerSz[btnSel] * .8f) * 100) + "%");
+                Mathf.RoundToInt((.6f + btnPerSz[btnSel] * .8f) * 100) + "%", dark: true);
             if (Mathf.Abs(nv - btnPerSz[btnSel]) > .001f) { btnPerSz[btnSel] = nv; prefsDirty = true; }
         }
         else
-            Text(new Rect(34, 172, 320, 38),
+            ShadowText(new Rect(34, 172, 320, 38),
                 L("Chạm 1 nút để chỉnh cỡ riêng", "Tap a button for its own size"),
-                St(stMid, 15, align: TextAnchor.MiddleLeft), Muted);
+                St(stMid, 15, align: TextAnchor.MiddleLeft), CyanLight);
         float transp = Mathf.Clamp01((1f - btnAlpha) / .75f);
         nv = SliderRow(34, 222, 320, L("Độ trong suốt nút", "Button transparency"), transp, 150,
-            Mathf.RoundToInt(transp * 75f) + "%");
+            Mathf.RoundToInt(transp * 75f) + "%", dark: true);
         if (Mathf.Abs(nv - transp) > .001f) { btnAlpha = 1f - nv * .75f; prefsDirty = true; }
-        Text(new Rect(34, 272, 320, 34),
+        ShadowText(new Rect(34, 272, 320, 34),
             L("Kéo nút ở vùng trống bên phải", "Drag buttons in the open area"),
-            St(stMid, 14, align: TextAnchor.MiddleLeft), Muted);
-        if (GhostBtn(new Rect(uiW / 2 - 420, UH - 58, 250, 46),
-                btnSel >= 0 ? L("Mặc định nút này", "Reset this button") : L("Mặc định", "Reset")))
+            St(stMid, 14, align: TextAnchor.MiddleLeft), CyanLight);
+        if (MenuV2Btn(new Rect(uiW / 2 - 420, UH - 58, 250, 46),
+                btnSel >= 0 ? L("Mặc định nút này", "Reset this button") : L("Mặc định", "Reset"), false, 16))
         {
             if (btnSel >= 0) { btnPerX[btnSel] = 0; btnPerY[btnSel] = 0; btnPerSz[btnSel] = .5f; }
             else { btnScale = btnOffX = btnOffY = .5f; }
             SavePrefs();
         }
-        if (GhostBtn(new Rect(uiW / 2 - 150, UH - 58, 250, 46), L("Mặc định hết", "Reset all")))
+        if (MenuV2Btn(new Rect(uiW / 2 - 150, UH - 58, 250, 46), L("Mặc định hết", "Reset all"), false, 16))
         {
             btnScale = btnOffX = btnOffY = .5f; btnAlpha = 1f; btnSel = -1;
             for (int i = 0; i < 7; i++) { btnPerX[i] = 0; btnPerY[i] = 0; btnPerSz[i] = .5f; }
             SavePrefs();
         }
-        if (OrangeBtn(new Rect(uiW / 2 + 120, UH - 58, 220, 46), L("XONG", "DONE"), stBtn))
+        if (MenuV2Btn(new Rect(uiW / 2 + 120, UH - 58, 220, 46), L("XONG", "DONE"), true, 20))
             btnEdit = false;
     }
 
@@ -1251,7 +1420,7 @@ public partial class Game
         var t = MenuTex(down && pressedTex != null ? pressedTex : tex) ?? MenuTex(tex);
         if (t != null) GUI.DrawTexture(r, t, ScaleMode.StretchToFill, true);
         else Pill(r, BlueDark);
-        if (label != null) ShadowText(r, label, St(stBtnSmall, font), Color.white);
+        if (label != null) ShadowText(new Rect(r.x + 14, r.y, r.width - 28, r.height), label, St(stBtnSmall, font), Color.white);
         return GUI.Button(r, "", stInvisible);
     }
     bool SmallCtrlBtn(Rect r, string label, bool sel, int font = 15)
@@ -1259,7 +1428,7 @@ public partial class Game
         var t = MenuTex(sel ? "btn_small_selected" : "btn_small");
         if (t != null) GUI.DrawTexture(r, t, ScaleMode.StretchToFill, true);
         else Pill(r, sel ? Orange : BlueDark);
-        ShadowText(r, label, St(stSmall, font), sel ? GoldSoft : Color.white);
+        ShadowText(new Rect(r.x + 10, r.y, r.width - 20, r.height), label, St(stSmall, font), sel ? GoldSoft : Color.white);
         return GUI.Button(r, "", stInvisible);
     }
     // Hàng công tắc: icon (nếu có) + nhãn + toggle PNG bên phải. Trả giá trị mới.
@@ -1599,33 +1768,41 @@ public partial class Game
     void DrawProfile()
     {
         float pw = 540, px = uiW / 2 - pw / 2;
-        WhitePanel(new Rect(px, 84, pw, UH - 150));
-        Circle(new Rect(uiW / 2 - 50, 104, 100, 100), Yellow);
+        GUI.color = new Color(.01f, .04f, .10f, .45f);
+        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
+        GUI.color = Color.white;
+        GlassPanel(new Rect(px, 84, pw, UH - 150));
+        Circle(new Rect(uiW / 2 - 50, 104, 100, 100), GoldSoft);
         Circle(new Rect(uiW / 2 - 44, 110, 88, 88), Chars[selChar].col);
-        if (googleAvatarTex != null) GUI.DrawTexture(new Rect(uiW / 2 - 44, 110, 88, 88), googleAvatarTex);
+        if (googleAvatarTex != null) DrawCircleAvatar(new Rect(uiW / 2 - 44, 110, 88, 88), googleAvatarTex);
         else ShadowText(new Rect(uiW / 2 - 44, 110, 88, 88), Chars[selChar].num, stBig, Color.white);
-        Text(new Rect(px, 212, pw, 42), playerName, stBig, Navy);
-        Text(new Rect(px, 256, pw, 30),
+        var frameAv = MenuTex("frame_avatar");
+        if (frameAv != null)
+            GUI.DrawTexture(new Rect(uiW / 2 - 52, 102, 104, 104), frameAv);
+        ShadowText(new Rect(px, 212, pw, 42), playerName, stBig, Color.white);
+        ShadowText(new Rect(px, 256, pw, 30),
             "Lv." + level + "  ·  XP " + xp + "/" + (level * 100) + "  ·  " +
-            wins + "/" + matches + L(" trận thắng", " wins"), stMid, OrangeDark);
+            wins + "/" + matches + L(" trận thắng", " wins"), stMid, GoldSoft);
         var track = new Rect(px + 70, 296, pw - 140, 15);
-        Pill(track, new Color(.86f, .92f, .96f));
+        Pill(new Rect(track.x - 1.5f, track.y - 1.5f,
+            track.width + 3, track.height + 3), CyanBorder);
+        Pill(track, new Color(1, 1, 1, .22f));
         float f = Mathf.Clamp01(xp / (float)(level * 100));
-        if (f > .03f) Pill(new Rect(track.x, track.y, track.width * f, track.height), OrangeHi);
+        if (f > .03f) Pill(new Rect(track.x, track.y, track.width * f, track.height), BlueHi);
         if (GoogleSignedIn)
         {
-            Text(new Rect(px, 318, pw, 26), googleEmail, St(stSmall, 15), Muted);
-            if (GhostBtn(new Rect(px + 70, 348, pw - 140, 48),
-                    L("Đăng xuất Google", "Sign out of Google"), stBtnSmall))
+            ShadowText(new Rect(px, 318, pw, 26), googleEmail, St(stSmall, 15), CyanLight);
+            if (MenuV2Btn(new Rect(px + 70, 348, pw - 140, 48),
+                    L("Đăng xuất Google", "Sign out of Google"), false, 16))
                 GoogleLogout();
         }
-        else if (GhostBtn(new Rect(px + 70, 332, pw - 140, 52),
-                "G  " + L("Đăng nhập Google", "Sign in with Google"), stBtnSmall))
+        else if (MenuV2Btn(new Rect(px + 70, 332, pw - 140, 52),
+                "G  " + L("Đăng nhập Google", "Sign in with Google"), false, 16))
             BeginGoogleLogin();
         int nf = requests.Count + invites.Count;
-        if (BlueBtn(new Rect(px + 70, 404, pw - 140, 48), L("BẠN BÈ", "FRIENDS") + (nf > 0 ? " (" + nf + ")" : ""), St(stBtn, 20)))
+        if (MenuV2Btn(new Rect(px + 70, 404, pw - 140, 48), L("BẠN BÈ", "FRIENDS") + (nf > 0 ? " (" + nf + ")" : ""), true, 19))
         { friendsOpen = true; screen = Scr.Menu; }
-        if (GhostBtn(new Rect(px + 70, 460, pw - 140, 48), "‹ " + L("Quay lại", "Back")))
+        if (MenuV2Btn(new Rect(px + 70, 460, pw - 140, 48), "‹ " + L("Quay lại", "Back"), false, 16))
             screen = Scr.Menu;
     }
 
@@ -1757,23 +1934,35 @@ public partial class Game
         for (int k = 0; k < idx.Count && k < 2; k++)
             DrawAvatarHud(new Rect(avX + k * 30, avY, avSize, avSize),
                 idx[k] < players.Count ? players[idx[k]].charIdx : selChar);
-        // +14: tên/điểm cách vòng avatar của hud_scoreboard (vòng ngoài r43,
-        // mép trong phía tên ở 88/452) 2px, không đè vòng
-        float nameX = isLeft ? avX + avW + 14 : edgeX - 14 - avW - 14 - 150;
-        var align = isLeft ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+        // tên xuống dưới avatar trong panel pill kính MenuV2 viền cyan,
+        // chữ căn giữa tự co (FitStyle trong ShadowText) khi tên dài
         if (dbl)
             for (int k = 0; k < idx.Count && k < 2; k++)
-                ShadowText(new Rect(nameX, py + 14 + k * 20, 150, 20),
-                    Shorten(HudPlayerName(idx[k]), 18),
-                    St(stSmall, 13, align: align), new Color(1, 1, 1, .92f));
+            {
+                // hai pill nhỏ so le dọc để không đè chữ của nhau
+                var pr = new Rect(avX + k * 30 + avSize / 2 - 34,
+                    py + 76 + k * 20, 68, 20);
+                GlassPill(pr, new Color(.03f, .12f, .26f, .88f), CyanBorder);
+                ShadowText(new Rect(pr.x + 4, pr.y, pr.width - 8, pr.height),
+                    Shorten(HudPlayerName(idx[k]), 14),
+                    St(stSmall, 11), Color.white);
+            }
         else
-            ShadowText(new Rect(nameX, py + 16, 150, 22),
+        {
+            var pr = new Rect(avX + avSize / 2 - 50, py + 80, 100, 24);
+            GlassPill(pr, new Color(.03f, .12f, .26f, .88f), CyanBorder);
+            ShadowText(new Rect(pr.x + 5, pr.y, pr.width - 10, pr.height),
                 Shorten(HudSideLabel(idx[0], isLeft), 20),
-                St(stSmall, 14, align: align), new Color(1, 1, 1, .92f));
-        if (!DrawScoreDigits(new Rect(nameX, py + 42, 150, 52), score, isLeft,
+                St(stSmall, 13), Color.white);
+        }
+        // số điểm lớn căn giữa dọc cạnh avatar (tên đã xuống dưới avatar)
+        float nameW = dbl ? 84 : 92;
+        float nameX = isLeft ? avX + avW + 10 : edgeX - 14 - avW - 10 - nameW;
+        var align = isLeft ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+        if (!DrawScoreDigits(new Rect(nameX, py + 23, nameW, 62), score, isLeft,
                 isLeft ? scoreAi : scoreMe))
-            ShadowText(new Rect(nameX, py + 44, 150, 48), score.ToString(),
-                St(stTitle, 44, align: align), Color.white);
+            ShadowText(new Rect(nameX, py + 25, nameW, 56), score.ToString(),
+                St(stTitle, 52, align: align), Color.white);
         if (serveTeam == (isLeft ? 0 : 1))
         {
             float a = .55f + .45f * Mathf.Sin(Time.unscaledTime * 6f);
@@ -1794,17 +1983,33 @@ public partial class Game
         bool dbl = left.Count > 1 || right.Count > 1;
         DrawScoreSide(px, py, left, true, dbl, scoreMe);
         DrawScoreSide(px + pw, py, right, false, dbl, scoreAi);
-        // giữa: mục tiêu điểm + chấm chạm/áp lực + độ khó như HUD cũ, gọn hơn;
-        // ba dòng căn trong ô vàng baked của asset (x188..352, y18..90)
-        ShadowText(new Rect(px + 195, py + 16, 150, 20), L("11 ĐIỂM · CÁCH 2", "TO 11 · WIN BY 2"),
-            St(stSmall, 13), Yellow);
-        string dots = maxTouches == 0 ? "CHẠM ∞" : "CHẠM " +
-            new string('●', Mathf.Min(touches, maxTouches)) + new string('○', Mathf.Max(0, maxTouches - touches));
+        // giữa: hộp kính MenuV2 phủ ô vàng baked của asset, 3 dòng căn giữa
+        var cb = new Rect(px + 188, py + 15, 164, 78);
+        GlassPill(cb, new Color(.03f, .12f, .26f, .88f), CyanBorder);
+        ShadowText(new Rect(cb.x + 8, cb.y + 5, cb.width - 16, 20),
+            L("11 ĐIỂM · CÁCH 2", "TO 11 · WIN BY 2"), St(stSmall, 13), GoldSoft);
         bool overheat = maxTouches > 0 && touches >= (Doubles ? 5 : 4);
-        ShadowText(new Rect(px + 180, py + 44, 180, 22), dots + (overheat ? " ÁP LỰC!" : ""),
-            St(stSmall, 14), overheat ? new Color(1f, .55f, .15f) : Color.white);
-        ShadowText(new Rect(px + 195, py + 74, 150, 18), DiffNames[selDiff].ToUpper(),
-            St(stSmall, 11), new Color(1, 1, 1, .75f));
+        if (maxTouches == 0)
+            ShadowText(new Rect(cb.x + 8, cb.y + 29, cb.width - 16, 22),
+                L("CHẠM ∞", "TOUCH ∞"), St(stSmall, 14), Color.white);
+        else
+        {
+            // nhãn CHẠM + chấm tròn vẽ thật, gọn và thẳng hàng
+            float dw = 13, gap = 5, totalW = 52 + maxTouches * dw + (maxTouches - 1) * gap;
+            float dx = cb.x + (cb.width - totalW) / 2;
+            ShadowText(new Rect(dx, cb.y + 29, 52, 22), L("CHẠM", "TOUCH"),
+                St(stSmall, 13, align: TextAnchor.MiddleLeft),
+                overheat ? new Color(1f, .55f, .15f) : Color.white);
+            for (int i = 0; i < maxTouches; i++)
+            {
+                var dr = new Rect(dx + 52 + i * (dw + gap), cb.y + 33, dw, dw);
+                if (i < touches) Circle(dr, overheat ? new Color(1f, .55f, .15f) : GoldSoft);
+                else { Circle(dr, new Color(1, 1, 1, .28f)); Circle(new Rect(dr.x + 3, dr.y + 3, dw - 6, dw - 6), new Color(.03f, .12f, .26f, .9f)); }
+            }
+        }
+        ShadowText(new Rect(cb.x + 8, cb.y + 54, cb.width - 16, 18),
+            (overheat ? L("ÁP LỰC! · ", "PRESSURE! · ") : "") + DiffNames[selDiff].ToUpper(),
+            St(stSmall, 11), overheat ? new Color(1f, .55f, .15f) : CyanLight);
     }
     void DrawScoreboardOld()
     {
@@ -1837,9 +2042,9 @@ public partial class Game
     void MeterV2(float x, float y, float w, string label, float f,
         Color tint, Color overlay, string value)
     {
-        ShadowText(new Rect(x, y, w - 52, 15), label,
-            St(stSmall, 11, align: TextAnchor.MiddleLeft), Color.white);
-        ShadowText(new Rect(x + w - 52, y, 52, 15), value,
+        ShadowText(new Rect(x + 2, y, w - 56, 15), label,
+            St(stSmall, 11, align: TextAnchor.MiddleLeft), CyanLight);
+        ShadowText(new Rect(x + w - 54, y, 52, 15), value,
             St(stSmall, 12, align: TextAnchor.MiddleRight), GoldSoft);
         var track = new Rect(x, y + 16, w, 11);
         var tt = MenuTex("slider_track");
@@ -1877,7 +2082,7 @@ public partial class Game
         }
         var pr = new Rect(12, 10, 212, 116);
         GUI.DrawTexture(pr, tex, ScaleMode.StretchToFill, true);
-        float x = pr.x + 14, w = pr.width - 28;
+        float x = pr.x + 18, w = pr.width - 36;
         bool low = stamina < .2f;
         MeterV2(x, pr.y + 12, w, L("THỂ LỰC", "STAMINA"), stamina,
             low ? new Color(1f, .3f, .25f) : new Color(.25f, 1f, .45f),
@@ -1905,8 +2110,15 @@ public partial class Game
             ? ImgBtn(new Rect(uiW - 60, 10, 46, 46), pauseTex)
             : WhiteRoundBtn(new Rect(uiW - 60, 10, 46, 46), "pause");
         if (pauseHit) paused = true;
-        if (selMode != 2 && !paused && GhostBtn(new Rect(uiW - 172, 10, 46, 46), "?", stBtn))
-            ReplayTutorial();
+        if (selMode != 2 && !paused)
+        {
+            var qr = new Rect(uiW - 172, 10, 46, 46);
+            var ringTex = MenuTex("skill_frame_cyan");
+            if (ringTex != null) GUI.DrawTexture(new Rect(qr.x - 3, qr.y - 3, 52, 52), ringTex, ScaleMode.StretchToFill, true);
+            else Circle(qr, GlassFill);
+            ShadowText(qr, "?", St(stBtn, 24), CyanLight);
+            if (GUI.Button(qr, "", stInvisible)) ReplayTutorial();
+        }
         // meters góc trái, dưới gió/combo, không che nhân vật
         DrawMeters();
         // gió/combo: pill nhỏ mờ cạnh bảng điểm, chỉ khi gió mạnh (>= .55,
@@ -2070,7 +2282,8 @@ public partial class Game
             if (d.magnitude > 46) knob = basePos + d.normalized * 46;
         }
         else { basePos = new Vector2(104, UH - 104); knob = basePos; }
-        float a = (joyActive ? 1f : .45f) * btnAlpha;
+        float a = (joyActive ? 1f : .82f) * btnAlpha;
+        Circle(new Rect(basePos.x - 70, basePos.y - 70, 140, 140), new Color(.02f, .08f, .18f, .38f * a));
         var baseTex = MenuTex("joystick_base");
         if (baseTex != null)
         {

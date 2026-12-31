@@ -127,20 +127,23 @@ public partial class Game
             return false;
         }
         float pw = 620, px = uiW / 2 - pw / 2;
-        WhitePanel(new Rect(px, 40, pw, UH - 60));
-        if (GhostBtn(new Rect(px + 20, UH - 80, 150, 46), "‹ Đóng")) friendsOpen = false;
+        GUI.color = new Color(.01f, .04f, .10f, .45f);
+        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
+        GUI.color = Color.white;
+        GlassPanel(new Rect(px, 40, pw, UH - 60));
+        if (MenuV2Btn(new Rect(px + 20, UH - 80, 150, 46), "‹ Đóng", false, 16)) friendsOpen = false;
         if (!ready)
         {
-            Text(new Rect(px, 200, pw, 40), "Đăng nhập Google để kết bạn", stBig, Navy);
-            if (OrangeBtn(new Rect(px + 170, 270, pw - 340, 56), "ĐĂNG NHẬP", St(stBtn, 22), "play")) BeginGoogleLogin();
+            ShadowText(new Rect(px, 200, pw, 40), "Đăng nhập Google để kết bạn", stBig, CyanLight);
+            if (MenuV2Btn(new Rect(px + 170, 270, pw - 340, 56), "ĐĂNG NHẬP", true, 20)) BeginGoogleLogin();
             return true;
         }
-        Text(new Rect(px, 54, pw, 34), "Mã của bạn: " + FriendCode(firebaseUid), stBig, Navy);
-        friendInput = GUI.TextField(new Rect(px + 40, 100, 340, 44), friendInput.ToUpperInvariant(), 8,
-            new GUIStyle(GUI.skin.textField) { fontSize = 26, alignment = TextAnchor.MiddleCenter });
-        if (BlueBtn(new Rect(px + 400, 100, 180, 44), "KẾT BẠN", St(stBtn, 20)) && friendInput.Length == 8)
+        ShadowText(new Rect(px + 30, 54, pw - 60, 34), "Mã của bạn: " + FriendCode(firebaseUid), stBig, GoldSoft);
+        friendInput = DarkTextField(new Rect(px + 40, 100, 340, 44),
+            friendInput.ToUpperInvariant(), 8);
+        if (MenuV2Btn(new Rect(px + 400, 100, 180, 44), "KẾT BẠN", true, 18) && friendInput.Length == 8)
             StartCoroutine(AddFriend(friendInput));
-        Text(new Rect(px, 148, pw, 26), friendMsg, St(stSmall, 15), OrangeDark);
+        ShadowText(new Rect(px + 30, 148, pw - 60, 26), friendMsg, St(stSmall, 15), GoldSoft);
 
         var rows = new List<(string label, string button, Action act)>();
         foreach (var f in invites) rows.Add((f.name + " rủ bạn chơi", "VÀO", () =>
@@ -154,10 +157,13 @@ public partial class Game
         for (int i = friendPage * 5; i < Mathf.Min(rows.Count, friendPage * 5 + 5); i++)
         {
             float y = 180 + (i % 5) * 60;
-            Text(new Rect(px + 40, y, 350, 48), rows[i].label, St(stMid, 18), Navy);
-            if (OrangeBtn(new Rect(px + 400, y, 180, 48), rows[i].button, St(stBtn, 18), "play")) { rows[i].act(); break; }
+            GlassPill(new Rect(px + 28, y, 356, 48),
+                new Color(.05f, .18f, .36f, .75f), new Color(.25f, .85f, 1f, .45f));
+            ShadowText(new Rect(px + 48, y, 316, 48), rows[i].label,
+                St(stMid, 18, align: TextAnchor.MiddleLeft), Color.white);
+            if (MenuV2Btn(new Rect(px + 400, y, 180, 48), rows[i].button, true, 17)) { rows[i].act(); break; }
         }
-        if (rows.Count > 5 && GhostBtn(new Rect(px + 430, UH - 80, 150, 46), "Trang ›")) friendPage++;
+        if (rows.Count > 5 && MenuV2Btn(new Rect(px + 430, UH - 80, 150, 46), "Trang ›", false, 16)) friendPage++;
         return true;
     }
 }
