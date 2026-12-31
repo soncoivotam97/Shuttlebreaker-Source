@@ -91,6 +91,16 @@ public static class BuildScript
         string outPath = System.Environment.GetEnvironmentVariable("UNITY_APK_OUT");
         if (string.IsNullOrEmpty(outPath)) outPath = "Build/Shuttlebreaker.apk";
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath)));
+        // Fixed test keystore so every CI build has the same signature and installs over the previous build.
+        string ks = Path.GetFullPath("shuttlebreaker-test.keystore");
+        if (File.Exists(ks))
+        {
+            PlayerSettings.Android.useCustomKeystore = true;
+            PlayerSettings.Android.keystoreName = ks;
+            PlayerSettings.Android.keystorePass = "shuttlebreaker";
+            PlayerSettings.Android.keyaliasName = "shuttlebreaker";
+            PlayerSettings.Android.keyaliasPass = "shuttlebreaker";
+        }
         var opts = new BuildPlayerOptions
         {
             scenes = new[] { "Assets/Scenes/Main.unity" },
