@@ -730,6 +730,8 @@ public partial class Game : MonoBehaviour
         root.transform.position = home;
         return p;
     }
+    int[] lobbyBots;
+    int BotChar(int i) => lobbyBots != null && i < lobbyBots.Length ? lobbyBots[i] : (selChar + i) % Chars.Length;
     public void StartMatch()
     {
         foreach (var p in players) Destroy(p.root);
@@ -748,12 +750,12 @@ public partial class Game : MonoBehaviour
         {
         me = MakePlayer(selChar, 0, false, false, new Vector3(0, 0, 2.9f));
         players.Add(me);
-        int opp = (selChar + 1) % Chars.Length;
+        int opp = BotChar(1);
         players.Add(MakePlayer(opp, 1, true, false, new Vector3(0, 0, -2.9f)));
         if (selMode == 1)
         {
-            players.Add(MakePlayer((selChar + 2) % Chars.Length, 0, true, true, new Vector3(-1.1f, 0, 1.5f)));
-            players.Add(MakePlayer((selChar + 3) % Chars.Length, 1, true, false, new Vector3(1.1f, 0, -1.5f)));
+            players.Add(MakePlayer(BotChar(2), 0, true, true, new Vector3(-1.1f, 0, 1.5f)));
+            players.Add(MakePlayer(BotChar(3), 1, true, false, new Vector3(1.1f, 0, -1.5f)));
             me.home = new Vector3(.7f, 0, 3.1f); me.pos = me.home;
         }
         }

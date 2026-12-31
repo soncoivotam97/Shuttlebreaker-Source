@@ -107,7 +107,7 @@ public partial class Game
     void Invite(Friend f)
     {
         friendsOpen = false;
-        OpenOnline(); NetCreateRoom();
+        if (screen != Scr.Online || netCode == "") { OpenOnline(); NetCreateRoom(); }
         StartCoroutine(Db("PUT", "invites/" + f.uid + "/" + firebaseUid,
             "{\"name\":" + Js(playerName) + ",\"room\":" + Js(netCode) + ",\"at\":{\".sv\":\"timestamp\"}}"));
         Toast("Đã rủ " + f.name);
@@ -122,7 +122,8 @@ public partial class Game
         if (!friendsOpen)
         {
             int n = requests.Count + invites.Count;
-            if (BlueBtn(new Rect(18, 82, 170, 52), "BẠN BÈ" + (n > 0 ? " (" + n + ")" : ""), St(stBtn, 20))) friendsOpen = true;
+            // nút Bạn Bè nằm trong hồ sơ; ở menu chỉ báo số lời mời cạnh avatar
+            if (n > 0) Text(new Rect(18, 82, 250, 30), n + " lời mời mới", St(stSmall, 15), OrangeDark);
             return false;
         }
         float pw = 620, px = uiW / 2 - pw / 2;

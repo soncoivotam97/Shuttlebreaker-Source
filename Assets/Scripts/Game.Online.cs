@@ -6,7 +6,7 @@ using UnityEngine;
 // Ghế: 0 = chủ phòng, 1 = đối thủ chính, 2 = đồng đội chủ phòng, 3 = đồng đội đối thủ.
 public partial class Game
 {
-    class Seat { public string id; public int ch; public float seen, active; public bool bot; }
+    class Seat { public string id; public int ch; public string name = "", av = ""; public float seen, active; public bool bot; }
     readonly List<Seat> seats = new List<Seat>();
     string savedId;
     string netId // giữ nguyên qua các lần mở game để được trả đúng ghế
@@ -40,7 +40,7 @@ public partial class Game
         AddHype(kind == "juggle" ? 3 : 7, false);
         energy = Mathf.Clamp01(energy + .08f);
     }
-    void OpenOnline() { selMode = 2; netStarted = false; netStatus = ""; seats.Clear(); screen = Scr.Online; }
+    void OpenOnline() { selMode = 2; netStarted = false; netStatus = ""; seats.Clear(); screen = Scr.Online; if (!lobbyRunning) StartCoroutine(LobbyModels()); }
     void LeaveOnline()
     {
         if (!netHost) Net.Send("Q|" + netId);
@@ -51,7 +51,7 @@ public partial class Game
         const string A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         netHost = true; netStarted = false; mySeat = 0; netCode = "";
         for (int i = 0; i < 6; i++) netCode += A[Random.Range(0, A.Length)];
-        seats.Clear(); seats.Add(new Seat { id = netId, ch = selChar });
+        seats.Clear(); seats.Add(new Seat { id = netId, ch = selChar, name = playerName, av = googleAvatarUrl });
         Net.Connect(netCode);
     }
     public void NetJoinRoom()
@@ -83,11 +83,11 @@ public partial class Game
             {
                 if (!netStarted) seats.RemoveAll(s => !s.bot && s.id != netId && now - s.seen > 5f);
                 var list = new List<string>();
-                foreach (var s in seats) list.Add(s.id + "," + s.ch + "," + (s.bot ? 1 : 0));
+                foreach (var s in seats) list.Add(s.id + "," + s.ch + "," + (s.bot ? 1 : 0) + "," + System.Uri.EscapeDataString(s.name) + "," + System.Uri.EscapeDataString(s.av));
                 Net.Send("L|" + (netStarted ? 1 : 0) + "|" + (netDoubles ? 1 : 0) + "|" + selMap + "|" +
-                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff);
+                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle);
             }
-            else if (!netStarted) Net.Send("H|" + netId + "|" + selChar);
+            else if (!netStarted) Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(googleAvatarUrl));
         }
         if (!netStarted) { netStatus = Net.Connected ? netStatus : "Đang nối máy chủ... (" + Net.Status + ")"; return; }
         if (screen != Scr.Match && screen != Scr.VS) { hostSeen = now; foreach (var s in seats) s.seen = s.active = now; return; }
@@ -136,10 +136,11 @@ public partial class Game
             if (a[0] == "H" && !netStarted && a.Length > 2)
             {
                 int ch = Mathf.Clamp(int.Parse(a[2]), 0, Chars.Length - 1);
-                if (k >= 0) seats[k].ch = ch;
+                string nm = a.Length > 3 ? System.Uri.UnescapeDataString(a[3]) : "", pic = a.Length > 4 ? System.Uri.UnescapeDataString(a[4]) : "";
+                if (k >= 0) { seats[k].ch = ch; seats[k].name = nm; seats[k].av = pic; }
                 else
                 {
-                    var joined = new Seat { id = a[1], ch = ch, seen = now };
+                    var joined = new Seat { id = a[1], ch = ch, seen = now, name = nm, av = pic };
                     int b = seats.FindIndex(s => s.bot);
                     if (seats.Count < (netDoubles ? 4 : 2)) seats.Add(joined);
                     else if (b >= 0) seats[b] = joined;
@@ -196,11 +197,13 @@ public partial class Game
             if (map != selMap) { selMap = map; RebuildMap(); }
             maxTouches = int.Parse(a[4]);
             if (a.Length > 6) selDiff = Mathf.Clamp(int.Parse(a[6]), 0, DiffNames.Length - 1);
+            if (a.Length > 7) selShuttle = Mathf.Clamp(int.Parse(a[7]), 0, ShuttleNames.Length - 1);
             seats.Clear();
             foreach (var item in a[5].Split(';'))
             {
                 var f = item.Split(',');
-                seats.Add(new Seat { id = f[0], ch = Mathf.Clamp(int.Parse(f[1]), 0, Chars.Length - 1), bot = f.Length > 2 && f[2] == "1" });
+                seats.Add(new Seat { id = f[0], ch = Mathf.Clamp(int.Parse(f[1]), 0, Chars.Length - 1), bot = f.Length > 2 && f[2] == "1",
+                    name = f.Length > 3 ? System.Uri.UnescapeDataString(f[3]) : "", av = f.Length > 4 ? System.Uri.UnescapeDataString(f[4]) : "" });
             }
             mySeat = seats.FindIndex(s => s.id == netId);
             netStatus = mySeat >= 0 ? "Đã vào sảnh — chờ chủ phòng bắt đầu" : "Phòng đầy hoặc đang vào...";
@@ -283,74 +286,10 @@ public partial class Game
         if (seats.FindIndex(1, s => !s.bot) < 0)
         {
             bool two = netDoubles;
+            lobbyBots = seats.ConvertAll(s => s.ch).ToArray(); // giữ đúng nhân vật như trong lobby
             LeaveOnline(); selMode = two ? 1 : 0; SavePrefs(); StartMatch();
         }
         else { netStarted = true; netHelloT = 0f; StartMatch(); }
     }
 
-    void DrawOnline()
-    {
-        TopBar(false);
-        float pw = 620, px = uiW / 2 - pw / 2;
-        WhitePanel(new Rect(px, 68, pw, UH - 76));
-        Text(new Rect(px, 74, pw, 36), netCode == "" ? "ĐANG TẠO PHÒNG" : "MÃ MỜI: " + netCode, stBig, Navy);
-        int max = netDoubles ? 4 : 2;
-        if (netHost)
-        {
-            if (Chip(new Rect(px + 24, 114, 90, 36), "1 VS 1", !netDoubles) && seats.Count <= 2) netDoubles = false;
-            if (Chip(new Rect(px + 120, 114, 90, 36), "2 VS 2", netDoubles)) netDoubles = true;
-            for (int i = 0; i < 3; i++)
-                if (Chip(new Rect(px + 266 + i * 112, 114, 106, 36), DiffNames[i], i == selDiff)) { selDiff = i; SavePrefs(); }
-        }
-        int[] opts = { 3, 5, 0 };
-        if (netHost)
-        {
-            for (int i = 0; i < 3; i++)
-                if (Chip(new Rect(px + 24 + i * 64, 156, 58, 36), i == 2 ? "∞" : opts[i].ToString(),
-                        maxTouches == opts[i] || (i == 1 && maxTouches == 6))) { maxTouches = opts[i]; SavePrefs(); netHelloT = 0f; }
-            if (BlueBtn(new Rect(px + 266, 156, 330, 36), "Map: " + World.Themes[selMap].name + " ›", St(stBtn, 18)))
-            { selMap = (selMap + 1) % World.Themes.Length; RebuildMap(); SavePrefs(); netHelloT = 0f; }
-        }
-        else if (mySeat >= 0)
-            Text(new Rect(px + 24, 114, pw - 48, 70),
-                (netDoubles ? "2 VS 2" : "1 VS 1") + " · " + World.Themes[selMap].name + " · " + DiffNames[selDiff] +
-                " · Chạm " + (maxTouches == 0 ? "∞" : maxTouches.ToString()), St(stMid, 18), Navy);
-        foreach (int s in new[] { 0, 2, 1, 3 })
-        {
-            if (s >= max) continue;
-            var r = new Rect(px + 24 + (s & 1) * 292, 200 + (s / 2) * 54, 280, 48);
-            Pill(r, new Color(.86f, .92f, .96f));
-            string label = s >= seats.Count ? "Trống"
-                : (seats[s].bot ? "BOT " : "") + Chars[seats[s].ch].name + (s == mySeat ? " (bạn)" : "");
-            Text(r, label, St(stMid, 17), Navy);
-            if (netHost && s < seats.Count && seats[s].bot &&
-                GhostBtn(new Rect(r.xMax - 46, r.y + 6, 38, 36), "X", stBtn))
-            { seats.RemoveAt(s); netHelloT = 0f; break; }
-        }
-        Text(new Rect(px + 24, 306, pw - 48, 26), netHost && Net.Connected ? "Gửi mã cho anh em, hoặc thêm bot" : netStatus,
-            St(stSmall, 15), OrangeDark);
-        if (netHost)
-        {
-            if (seats.Count < max && BlueBtn(new Rect(px + 24, 336, 200, 50), "+ THÊM BOT", St(stBtn, 22))) AddBot();
-            if (seats.Count == max && OrangeBtn(new Rect(px + 240, 336, pw - 264, 50), "BẮT ĐẦU", St(stBtn, 26), "play"))
-                StartLobby();
-            var field = new Rect(px + 210, 396, 230, 46);
-            Pill(new Rect(field.x - 3, field.y - 3, field.width + 6, field.height + 6), Blue);
-            Pill(field, Color.white);
-            var st = new GUIStyle(stBig) { alignment = TextAnchor.MiddleCenter, fontSize = 26 };
-            st.normal.textColor = st.focused.textColor = st.hover.textColor = st.active.textColor = Navy;
-            Text(new Rect(px + 24, 396, 180, 46), "Vào phòng khác:", St(stMid, 16), Navy);
-            netJoinCode = GUI.TextField(field, netJoinCode.ToUpperInvariant(), 6, st);
-            if (BlueBtn(new Rect(px + 456, 396, 140, 46), "VÀO", St(stBtn, 22))) NetJoinRoom();
-        }
-        string last = PlayerPrefs.GetString("lastRoom", "");
-        if (last != "" && last != netCode &&
-            OrangeBtn(new Rect(px + 210, UH - 62, pw - 234, 46), "VÀO LẠI TRẬN " + last, St(stBtn, 20), "play"))
-        { netJoinCode = last; NetJoinRoom(); }
-        if (GhostBtn(new Rect(px + 24, UH - 62, 170, 46), "‹ Quay lại"))
-        {
-            if (netHost) { LeaveOnline(); screen = Scr.Menu; }
-            else { LeaveOnline(); OpenOnline(); NetCreateRoom(); }
-        }
-    }
 }

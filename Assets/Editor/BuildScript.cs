@@ -17,8 +17,8 @@ public static class BuildScript
         PlayerSettings.companyName = "DangSon";
         PlayerSettings.productName = "Shuttlebreaker";
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.shuttlebreaker.game");
-        PlayerSettings.bundleVersion = "1.8.8";
-        PlayerSettings.Android.bundleVersionCode = 50;
+        PlayerSettings.bundleVersion = "1.9.0";
+        PlayerSettings.Android.bundleVersionCode = 52;
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
         PlayerSettings.allowedAutorotateToPortrait = false;
         PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;

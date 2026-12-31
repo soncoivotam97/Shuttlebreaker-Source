@@ -436,12 +436,11 @@ public partial class Game
         TopBar(false);
         // logo ShuttleBreaker anh gửi (đã tách nền trong suốt)
         Logo(uiW / 2, 0, .84f);
-        float playW = 362, playH = 78, charW = 356;
-        float x0 = uiW / 2 - (playW + 16 + charW) / 2;
-        float by = UH - 104;
-        if (PlayBtn(new Rect(x0, by, playW, playH), L("CHƠI NGAY", "PLAY")))
-        { mapPickerOpen = false; OpenOnline(); NetCreateRoom(); }
-        if (WhitePillBtn(new Rect(x0 + playW + 16, by + 10, charW, 58),
+        float bw = 330, by = UH - 104;
+        if (PlayBtn(new Rect(uiW / 2 - bw - 10, by, bw, 78), L("CHƠI ĐƠN", "SOLO"))) OpenSolo();
+        if (PlayBtn(new Rect(uiW / 2 + 10, by, bw, 78), L("CHƠI ONLINE", "ONLINE")))
+        { OpenOnline(); NetCreateRoom(); }
+        if (WhitePillBtn(new Rect(uiW / 2 - 178, by - 66, 356, 52),
                 L("NHÂN VẬT · ", "CHARACTER · ") + Chars[selChar].name, "people"))
             screen = Scr.Select;
         // chọn map: chỉ hiện 1 thumbnail map đang chọn ở phải, bấm vào mới
@@ -898,7 +897,10 @@ public partial class Game
         else if (GhostBtn(new Rect(px + 70, 332, pw - 140, 52),
                 "G  " + L("Đăng nhập Google", "Sign in with Google"), stBtnSmall))
             BeginGoogleLogin();
-        if (GhostBtn(new Rect(px + 70, 396, pw - 140, 48), "‹ " + L("Quay lại", "Back")))
+        int nf = requests.Count + invites.Count;
+        if (BlueBtn(new Rect(px + 70, 404, pw - 140, 48), L("BẠN BÈ", "FRIENDS") + (nf > 0 ? " (" + nf + ")" : ""), St(stBtn, 20)))
+        { friendsOpen = true; screen = Scr.Menu; }
+        if (GhostBtn(new Rect(px + 70, 460, pw - 140, 48), "‹ " + L("Quay lại", "Back")))
             screen = Scr.Menu;
     }
 

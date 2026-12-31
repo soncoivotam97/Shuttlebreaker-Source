@@ -29,6 +29,8 @@ public partial class Game
         googleEmail = PlayerPrefs.GetString("googleEmail", "");
         googleAvatarUrl = PlayerPrefs.GetString("googleAvatar", "");
         firebaseUid = PlayerPrefs.GetString("firebaseUid", "");
+        // phiên cũ thiếu Firebase -> coi như chưa đăng nhập
+        if (firebaseUid == "" || !PlayerPrefs.HasKey("fbRefresh")) googleEmail = "";
         // app có thể bị hệ thống tắt khi đang ở trình duyệt -> đọc lại mã PKCE
         googleVerifier = PlayerPrefs.GetString("gVerifier", "");
         googleState = PlayerPrefs.GetString("gState", "");
