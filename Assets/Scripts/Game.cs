@@ -184,19 +184,30 @@ public partial class Game : MonoBehaviour
     float camShake;
     // highlight + point cutscene: zoom scorer -> point banner -> slow replay (skip)
     string lastMyKind = ""; float lastMyPower; bool blockFlag, rescueFlag;
+    // Cú chạm cuối của đội mình (kể cả đồng đội/ultimate) để xét highlight
+    // đúng chiêu vừa đánh, không chỉ fire/jump của riêng người chơi.
+    string lastShotKind = ""; float lastShotPower; int lastShotHero = -1; bool lastShotPerfect;
     public float highlightT;
     int cutStage = -1; float cutStageT; Vector3 cutFocus; int cutTeam; string cutWhy = "";
     bool cutHighlight; float cutElapsed; bool cutSkipArmed; bool cutCamSnap;
     // replay recording ring (30 Hz) of shuttle + players during serve/rally
     class RecFrame
     {
-        public float t; public Vector3 shuttle;
-        public Vector3[] pos; public float[] face, jumpY, moveAmt, runPhase, clipT;
-        public string[] clip;
+        public float t; public Vector3 shuttle, shuttleVel;
+        public Vector3[] pos; public float[] face, jumpY, moveAmt, runPhase, clipT, clipDur;
+        public string[] clip, footKind;
+        // Hiệu ứng đúng chiêu tại khung này: replay/highlight phát lại nguyên
+        // texture vệt sáng, màu hạt, impact của chiêu/ultimate đã đánh.
+        public string fxKind = ""; public int fxHero = -1, fxSerial;
+        public float fxPower; public bool fxPerfect;
     }
     List<RecFrame> rec = new List<RecFrame>(); float recTimer, recClock;
     List<RecFrame> replayFrames; float replayT, replayDur;
-    const float ReplaySpeed = .55f;
+    const float ReplaySpeed = .55f;          // replay điểm thường
+    const float HighlightReplaySpeed = .38f; // highlight quay chậm rõ vệt sáng
+    float replaySpeed = ReplaySpeed;
+    int replayFxSerial = int.MinValue;       // serial hiệu ứng đang phát trong replay
+    bool replayCastDone;                     // vòng cast ultimate chỉ hiện một lần/replay
     public bool InCutscene => cutStage >= 0;
     GameObject aimRing, aimArrow, dropRing; GameObject[] aimDots;
     GameObject[] footRings; Material[][] footRingMats; // vòng lực dưới chân
@@ -399,9 +410,12 @@ public partial class Game : MonoBehaviour
                         pos = new Vector3[players.Count], face = new float[players.Count],
                         jumpY = new float[players.Count], moveAmt = new float[players.Count],
                         runPhase = new float[players.Count], clip = new string[players.Count],
-                        clipT = new float[players.Count] };
+                        clipT = new float[players.Count], clipDur = new float[players.Count],
+                        footKind = new string[players.Count],
+                        shuttleVel = new Vector3(0, 1.2f, -4.4f),
+                        fxKind = "fire", fxPower = .9f, fxSerial = 1 };
                     for (int k = 0; k < players.Count; k++)
-                    { f.pos[k] = players[k].pos; f.face[k] = players[k].face; f.clip[k] = ""; }
+                    { f.pos[k] = players[k].pos; f.face[k] = players[k].face; f.clip[k] = ""; f.footKind[k] = ""; }
                     replayFrames.Add(f);
                 }
             }
@@ -794,6 +808,7 @@ public partial class Game : MonoBehaviour
     {
         phase = "serve"; phaseT = 0; serveWhistled = false; touches = 0; rallyHits = 0; lastTouchTeam = -1;
         combo = 0; comboT = 0; lastReceiveKind = ""; botCoyoteT = 0; lastBlockRally = -1;
+        lastShotKind = ""; lastShotPower = 0; lastShotHero = -1; lastShotPerfect = false;
         rec.Clear(); replayFrames = null; cutStage = -1; cutSkipArmed = false; Time.timeScale = 1f;
         shuttleLive = false; pendPlayer = null; ClearFlightFx();
         var holder = Server(serveTeam);
@@ -860,12 +875,19 @@ public partial class Game : MonoBehaviour
         if (TutActive) return; // đang tập: không tính điểm
         preSetsMe = setsMe; preSetsAi = setsAi;
         if (team == 0) scoreMe++; else scoreAi++;
+#if UNITY_ANDROID || UNITY_IOS
         if (vibrateOn) Handheld.Vibrate(); // rung ngắn khi có điểm
+#endif
         phase = "point"; phaseT = 999f;
         LockPointState();
         bool highlight = team == 0 && (rallyHits >= 9 || blockFlag ||
             ((lastMyKind == "fire" || lastMyKind == "jump") && lastMyPower > .8f) ||
-            (rescueFlag && rallyHits >= 5));
+            (rescueFlag && rallyHits >= 5) ||
+            // Chiêu kết thúc mạnh/đẹp cũng là highlight: ultimate, đập sàn,
+            // móc, xoáy PERFECT — replay sẽ phát đúng hiệu ứng của chiêu đó.
+            lastShotHero >= 0 || lastShotKind == "slam" ||
+            ((lastShotKind == "fire" || lastShotKind == "spin" || lastShotKind == "jump") &&
+             (lastShotPerfect || lastShotPower > .8f)));
         banner = highlight ? "PHA BÓNG ĐẸP!" : ""; bannerT = highlight ? 1.15f : 0f;
         highlightT = highlight ? 1.6f : 0f;
         cutStage = 0; cutStageT = 0; cutTeam = team; cutWhy = why; cutHighlight = highlight;
@@ -879,9 +901,13 @@ public partial class Game : MonoBehaviour
         // Highlight always gets the full slow replay, even for a short rally
         // or when the ordinary point-replay toggle is off.
         replayFrames = null; replayT = 0; replayDur = 0;
+        replaySpeed = highlight ? HighlightReplaySpeed : ReplaySpeed;
+        replayFxSerial = int.MinValue;
         if (replayOn || highlight)
         {
-            float window = highlight ? 2.4f : 1.9f;
+            // Highlight lấy gọn pha kết thúc rồi quay chậm .38x: đủ thấy cú
+            // tâng/dựng bóng + chiêu cuối mà không kéo replay quá dài.
+            float window = highlight ? 2.1f : 1.9f;
             var frames = rec.FindAll(f => f.t >= recClock - window);
             if (frames.Count < 3 && rec.Count >= 3)
                 frames = rec.GetRange(Mathf.Max(0, rec.Count - 45),
@@ -890,7 +916,7 @@ public partial class Game : MonoBehaviour
             {
                 replayFrames = frames;
                 replayDur = Mathf.Max(.9f,
-                    (frames[frames.Count - 1].t - frames[0].t) / ReplaySpeed);
+                    (frames[frames.Count - 1].t - frames[0].t) / replaySpeed);
             }
         }
         Time.timeScale = highlight ? .42f : .55f; // slow-mo zoom stage
@@ -903,6 +929,7 @@ public partial class Game : MonoBehaviour
             confetti.Emit(highlightT > 0 ? 260 : 150); if (highlightT > 0) camShake = .22f; }
         PlayCrowd(highlight, team == 0); // khán giả reo ăn điểm / highlight
         blockFlag = false; rescueFlag = false; lastMyKind = ""; lastMyPower = 0;
+        lastShotKind = ""; lastShotPower = 0; lastShotHero = -1; lastShotPerfect = false;
         energy = Mathf.Clamp01(energy + .18f);
         if (team == 0) AddHype(highlight ? 28 : 14, highlight);
         else botHype = Mathf.Min(100f, botHype + 16f);
@@ -1251,7 +1278,9 @@ public partial class Game : MonoBehaviour
 			// đá lên đế đi trước, qua đỉnh cầu lật lại, rơi đế chúc xuống
 			// lông dựng lên trên. Lật nhanh nhờ mô-men cản gió của lông.
 			float spd = shuttleVel.magnitude;
-			shuttleSpin += num * (shuttleLive ? 120f + spd * 14f + curveAmt * 20f : 30f);
+			// Replay quay chậm: cầu cũng xoay chậm theo, không quay tít như realtime.
+			float spinScale = cutStage == 2 ? replaySpeed : 1f;
+			shuttleSpin += num * spinScale * (shuttleLive ? 120f + spd * 14f + curveAmt * 20f : 30f);
 			// shuttleRot chỉ lo việc lật đế theo hướng bay; xoay quanh trục tính riêng,
 			// nên lật mượt, không giật khi cầu đổi hướng.
 			Vector3 axis = Vector3.up; // đứng yên: đế xuống, lông lên
@@ -1701,13 +1730,21 @@ public partial class Game : MonoBehaviour
 			{
 				t = recClock,
 				shuttle = shuttlePos,
+				shuttleVel = shuttleVel,
 				pos = new Vector3[count],
 				face = new float[count],
 				jumpY = new float[count],
 				moveAmt = new float[count],
 				runPhase = new float[count],
 				clip = new string[count],
-				clipT = new float[count]
+				clipT = new float[count],
+				clipDur = new float[count],
+				footKind = new string[count],
+				fxKind = flightFxKind,
+				fxHero = flightFxHero,
+				fxPower = flightFxPower,
+				fxPerfect = flightFxPerfect,
+				fxSerial = flightFxSerial
 			};
 			for (int i = 0; i < count; i++)
 			{
@@ -1719,6 +1756,9 @@ public partial class Game : MonoBehaviour
 				recFrame.runPhase[i] = player.runPhase;
 				recFrame.clip[i] = player.clip;
 				recFrame.clipT[i] = player.clipT;
+				recFrame.clipDur[i] = player.clipDur;
+				footKind.TryGetValue(player, out string fk);
+				recFrame.footKind[i] = fk ?? "";
 			}
 			rec.Add(recFrame);
 			while (rec.Count > 0 && rec[0].t < recClock - 4f)
@@ -1763,6 +1803,11 @@ public partial class Game : MonoBehaviour
 					cutStage = 2;
 					replayT = 0f;
 					cutCamSnap = true;
+					replayFxSerial = int.MinValue;
+					replayCastDone = false;
+					ClearFlightFx();
+					if (shuttleTrail != null) shuttleTrail.Clear();
+					if (auraPs != null) auraPs.Clear();
 				}
 				else
 				{
@@ -1784,6 +1829,12 @@ public partial class Game : MonoBehaviour
 	{
 		cutStage = -1;
 		cutSkipArmed = false;
+		replayFxSerial = int.MinValue;
+		replayCastDone = false;
+		foreach (var q in players) q.clip = ""; // không dính động tác replay sang pha sau
+		shuttleLive = false;
+		ClearFlightFx();
+		if (shuttleTrail != null) shuttleTrail.Clear();
 		Time.timeScale = 1f;
 		bannerT = 0f;
 		highlightT = 0f;
@@ -1805,7 +1856,7 @@ public partial class Game : MonoBehaviour
 			return;
 		}
 		replayT += Time.unscaledDeltaTime;
-		float num = replayFrames[0].t + replayT * 0.55f;
+		float num = replayFrames[0].t + replayT * replaySpeed;
 		int i;
 		for (i = 0; i < replayFrames.Count - 2 && replayFrames[i + 1].t < num; i++)
 		{
@@ -1814,6 +1865,23 @@ public partial class Game : MonoBehaviour
 		RecFrame recFrame2 = replayFrames[Mathf.Min(i + 1, replayFrames.Count - 1)];
 		float num2 = Mathf.Clamp01((num - recFrame.t) / Mathf.Max(0.001f, recFrame2.t - recFrame.t));
 		shuttlePos = Vector3.Lerp(recFrame.shuttle, recFrame2.shuttle, num2);
+		// Vận tốc gốc của pha bóng: hướng đế cầu + độ dài vệt sáng đúng như
+		// lúc đánh thật, dù hình đang quay chậm.
+		shuttleVel = Vector3.Lerp(recFrame.shuttleVel, recFrame2.shuttleVel, num2);
+		shuttleLive = true; // cho vệt sáng texture + hướng cầu hoạt động trong replay
+		// Đúng chiêu vừa đánh: serial đổi = chân vừa chạm cầu trong replay,
+		// phát lại impact texture + hạt của chiêu/ultimate đó. Khung đầu chỉ
+		// đặt trạng thái (đang bay dở) không nổ impact giữa không trung.
+		if (replayFxSerial == int.MinValue)
+		{
+			replayFxSerial = recFrame.fxSerial;
+			SetReplayFlightFx(recFrame.fxKind, recFrame.fxHero, recFrame.fxPower, recFrame.fxPerfect);
+		}
+		else if (recFrame.fxSerial != replayFxSerial)
+		{
+			replayFxSerial = recFrame.fxSerial;
+			ReplayFlightFx(recFrame.fxKind, recFrame.fxHero, recFrame.fxPower, recFrame.fxPerfect, shuttlePos);
+		}
 		for (int j = 0; j < players.Count && j < recFrame.pos.Length; j++)
 		{
 			Player player = players[j];
@@ -1829,9 +1897,19 @@ public partial class Game : MonoBehaviour
 				pose = Pose.Lerp(pose, SampleClip(text, Mathf.Lerp(recFrame.clipT[j], recFrame2.clipT[j], num2)), 1f);
 			}
 			player.pose = pose;
+			// Clip + chiêu của chân tại khung replay: lộn người (Flip) và vệt
+			// chân texture đúng chiêu (móc/đập/xoáy/cứu/chắn) như lúc đánh.
+			player.clip = text ?? "";
+			player.clipT = Mathf.Lerp(recFrame.clipT[j], recFrame2.clipT[j], num2);
+			if (recFrame.clipDur != null && j < recFrame.clipDur.Length)
+				player.clipDur = recFrame.clipDur[j];
+			if (recFrame.footKind != null && j < recFrame.footKind.Length &&
+			    !string.IsNullOrEmpty(recFrame.footKind[j]))
+				footKind[player] = recFrame.footKind[j];
 			ApplyPose(player, Time.unscaledDeltaTime);
 			player.root.transform.position = player.pos + Vector3.up * player.jumpY;
 			player.root.transform.rotation = Quaternion.Euler(0f, player.face, 0f);
+			SkillMotion(player); // lộn + vệt chân texture trong replay
 		}
 	}
     void UpdateShuttle(float dt, bool scoring)

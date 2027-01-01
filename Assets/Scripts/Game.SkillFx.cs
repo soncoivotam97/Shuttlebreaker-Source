@@ -27,6 +27,9 @@ public partial class Game
         }
         if (on)
         {
+            // Replay quay chậm: vệt chân texture sống lâu/rộng hơn cho rõ chiêu.
+            trail.time = cutStage == 2 ? .5f : .22f;
+            trail.startWidth = cutStage == 2 ? .5f : .38f;
             Color c = fire ? new Color(1f, .4f, .08f) : spin ? new Color(.25f, .85f, 1f) : rescue ? new Color(.1f, .95f, .72f) : new Color(1f, .85f, .2f);
             var mat = FootMat(p);
             if (mat != null) { trail.sharedMaterial = mat; c = Color.white; } // texture đã có màu
@@ -96,13 +99,28 @@ public partial class Game
     void LateUpdate()
     {
         if (prefsDirty && !btnEdit && !Input.GetMouseButton(0)) { prefsDirty = false; SavePrefs(); } // trang tùy chỉnh nút: chỉ nút Lưu mới ghi
-        if (screen != Scr.Match || me == null || cutStage >= 0)
+        if (screen != Scr.Match || me == null || (cutStage >= 0 && cutStage != 2))
         {
             ClearFlightFx();
             if (auraPs != null) { auraPs.Clear(); foreach (var w in waves) w.enabled = false; }
             return;
         }
         if (auraPs == null) BuildAura();
+        if (cutStage == 2)
+        {
+            // Highlight/replay: hạt bay theo đúng chiêu đã ghi, nhịp phát hạt
+            // theo thời gian quay chậm; sóng xung kích vẫn chạy realtime.
+            UpdateFlightFx(Time.unscaledDeltaTime * replaySpeed);
+            for (int i = 0; i < waves.Length; i++)
+            {
+                float t = (Time.unscaledTime - waveStart[i]) / .35f;
+                if (t >= 1f) { waves[i].enabled = false; continue; }
+                var c = waveCol[i]; c.a = 1f - t;
+                waves[i].widthMultiplier = .16f * (1f - t) + .02f;
+                Arc(waves[i], wavePos[i], .15f + waveSize[i] * Mathf.Sqrt(t), 0f, 360f, c);
+            }
+            return;
+        }
         float dt = Time.deltaTime;
 
         // 1. tụ lực: hạt bị hút xoáy vào người khi đang giữ nút chiêu

@@ -8,6 +8,7 @@ public partial class Game
     int flightFxHero = -1;
     float flightFxPower, flightFxT, flightFxEmit;
     bool flightFxPerfect;
+    bool flightFxGroundDone; // nổ chạm đất chỉ một lần (replay quay chậm càng cần)
     int flightFxSerial; // đồng bộ hiệu ứng bay cho khách online qua snapshot
 
     // Màu chính/phụ riêng cho từng kiểu đá; ultimate ghi đè theo hero.
@@ -101,6 +102,12 @@ public partial class Game
              (kind == "slam" && HeroTypeOf(p.charIdx) == 2)))
             hero = HeroTypeOf(p.charIdx);
         flightFxSerial++;
+        // Nhớ chiêu kết thúc của đội mình để xét highlight đúng chiêu.
+        if (p != null && p.team == 0)
+        {
+            lastShotKind = kind; lastShotPower = power;
+            lastShotHero = hero; lastShotPerfect = perfect;
+        }
 
         flightFxKind = kind;
         flightFxHero = hero;
@@ -108,13 +115,21 @@ public partial class Game
         flightFxPerfect = perfect;
         flightFxT = 0f;
         flightFxEmit = 0f;
+        flightFxGroundDone = false;
         flightFxTexApplied = "";
         if (shuttleTrail != null) shuttleTrail.Clear();
+        EmitFlightImpact(pos, false);
+    }
 
-        // texture nổ tại điểm chân chạm cầu
+    // Nổ texture + hạt tại điểm chân chạm cầu. Dùng chung cho lúc đánh thật
+    // và replay/highlight để hai nơi giống hệt nhau; replay giữ impact lâu
+    // hơn một chút vì hình đang quay chậm.
+    void EmitFlightImpact(Vector3 pos, bool replay)
+    {
+        string kind = flightFxKind; int hero = flightFxHero; bool perfect = flightFxPerfect;
         SpawnFx("imp_" + FlightFxTexName().Substring(3), pos,
-            FlightSoft ? .7f : hero >= 0 ? 2.2f : 1.3f, hero >= 0 ? .45f : .28f, false);
-
+            FlightSoft ? .7f : hero >= 0 ? 2.2f : 1.3f,
+            replay ? (hero >= 0 ? .8f : .55f) : (hero >= 0 ? .45f : .28f), false);
         FlightColors(out Color main, out Color accent);
         int burst = hero >= 0 ? 52 :
             kind == "slam" ? 46 : kind == "fire" ? 40 : kind == "spin" ? 30 :
@@ -123,8 +138,42 @@ public partial class Game
         Burst(pos, main, burst, kind == "slam" || kind == "fire" || hero >= 0 ? 4.6f : 2.8f);
         if (kind == "slam" || kind == "fire" || kind == "rescue" || kind == "block" || hero >= 0)
             Shockwave(pos, accent, hero >= 0 ? 1.7f : kind == "slam" ? 1.55f : 1.15f);
-        if (kind == "slam" || hero >= 0) camShake = Mathf.Max(camShake, .16f + .12f * flightFxPower);
-        else if (kind == "fire") camShake = Mathf.Max(camShake, .12f);
+        if (!replay)
+        {
+            if (kind == "slam" || hero >= 0) camShake = Mathf.Max(camShake, .16f + .12f * flightFxPower);
+            else if (kind == "fire") camShake = Mathf.Max(camShake, .12f);
+        }
+    }
+
+    // Replay/highlight: đặt lại đúng hiệu ứng chiêu đã ghi (kind/hero/lực/
+    // PERFECT) mà không qua biến đổi theo trạng thái hiện tại như lúc đánh.
+    void SetReplayFlightFx(string kind, int hero, float power, bool perfect)
+    {
+        flightFxKind = kind ?? "";
+        flightFxHero = hero;
+        flightFxPower = Mathf.Clamp01(power);
+        flightFxPerfect = perfect;
+        flightFxT = .3f; // khung đầu có thể đang bay dở sau cú chạm
+        flightFxEmit = 0f;
+        flightFxGroundDone = false;
+        flightFxTexApplied = "";
+    }
+
+    // Chân chạm cầu trong replay: phát lại impact + vòng cast ultimate.
+    void ReplayFlightFx(string kind, int hero, float power, bool perfect, Vector3 pos)
+    {
+        SetReplayFlightFx(kind, hero, power, perfect);
+        flightFxT = 0f;
+        if (shuttleTrail != null) shuttleTrail.Clear();
+        if (flightFxKind == "") return;
+        EmitFlightImpact(pos, true);
+        if (hero >= 0 && !replayCastDone)
+        {
+            replayCastDone = true;
+            SpawnFx(hero == 0 ? "cast_ulti_tia_chop" : hero == 1 ? "cast_ulti_be_mit" :
+                    hero == 2 ? "cast_ulti_cau_ut" : "cast_ulti_chi_dai",
+                new Vector3(pos.x, .09f, pos.z), 3.2f, 1.1f, true);
+        }
     }
 
     void ClearFlightFx()
@@ -166,12 +215,15 @@ public partial class Game
             default: width = .14f + .10f * flightFxPower; time = .42f; minSpd = 1.6f; break;
         }
         if (flightFxPerfect) { width *= 1.25f; time *= 1.15f; }
+        // Replay/highlight quay chậm: cầu đi chậm nên vệt texture phải rộng
+        // và sống lâu hơn mới rõ, không bị cụt như vệt realtime.
+        if (cutStage == 2) { width *= 1.35f; time *= 1.6f; }
         shuttleTrail.emitting = spd > minSpd && (shuttleLive || flightFxKind == "servejuggle");
         shuttleTrail.time = time * Mathf.Clamp(.75f + spd * .035f, .75f, 1.25f);
         shuttleTrail.startWidth = width * Mathf.Clamp(.7f + spd * .045f, .7f, 1.3f);
         shuttleTrail.endWidth = 0f;
         main = Color.Lerp(main, Color.white, .65f); // texture fx đã có màu riêng
-        main.a = FlightSoft ? .72f : .94f;
+        main.a = cutStage == 2 ? 1f : FlightSoft ? .72f : .94f;
         accent.a = 0f;
         shuttleTrail.startColor = main;
         shuttleTrail.endColor = accent;
@@ -187,9 +239,10 @@ public partial class Game
         if (!flying)
         {
             // Chạm đất: đập sàn/móc/ultimate nổ hạt + sóng tại điểm rơi.
-            if (shuttlePos.y <= .22f && flightFxT > .18f &&
+            if (!flightFxGroundDone && shuttlePos.y <= .22f && flightFxT > .18f &&
                 (flightFxKind == "slam" || flightFxKind == "fire" || flightFxHero >= 0))
             {
+                flightFxGroundDone = true;
                 FlightColors(out Color main, out Color accent);
                 var ground = new Vector3(shuttlePos.x, .10f, shuttlePos.z);
                 Burst(ground, main, flightFxHero >= 0 ? 64 : 48, 3.6f);
@@ -198,7 +251,10 @@ public partial class Game
             }
             // Đỉnh quỹ đạo tâng cầu gần như đứng yên nhưng vẫn đang bay: chỉ tắt
             // khi cầu chạm đất hoặc hiệu ứng đã quá lâu.
-            if ((shuttlePos.y <= .22f && flightFxT > .25f) || flightFxT > 2.4f) ClearFlightFx();
+            // Trong replay giữ hiệu ứng tới hết cảnh (FinishPoint mới xóa),
+            // tránh vệt sáng tắt giữa highlight.
+            if (cutStage != 2 && ((shuttlePos.y <= .22f && flightFxT > .25f) || flightFxT > 2.4f))
+                ClearFlightFx();
             return;
         }
         if (auraPs == null) BuildAura();

@@ -1753,7 +1753,11 @@ public partial class Game
             if (Mathf.Abs(nv - musicVol) > .001f) { musicVol = nv; musicOn = musicVol > .01f; prefsDirty = true; }
             y += row;
             v = ToggleCtrl(x, y, cw, L("Rung khi ghi điểm", "Vibrate on point"), null, vibrateOn);
-            if (v != vibrateOn) { vibrateOn = v; SavePrefs(); if (v) Handheld.Vibrate(); }
+            if (v != vibrateOn) { vibrateOn = v; SavePrefs();
+#if UNITY_ANDROID || UNITY_IOS
+                if (v) Handheld.Vibrate();
+#endif
+            }
             y += row;
             v = CheckCtrl(x, y, cw, L("Xem lại điểm (replay)", "Point replay"), replayOn);
             if (v != replayOn) { replayOn = v; SavePrefs(); }
