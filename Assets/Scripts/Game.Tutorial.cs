@@ -99,7 +99,7 @@ public partial class Game
             L("Đá qua lưới", "Kick over"), L("Hoàn thành!", "Done!") };
         string[] tasks = {
             L("Kéo ở nửa trái màn hình để chạy quanh sân", "Drag on the left to run around"),
-            L("Chờ còi rồi vuốt lên ở nửa phải", "Wait for the whistle, then swipe up on the right"),
+            classic ? L("Chờ còi rồi giữ TÂNG, bấm ĐÁ", "Wait for the whistle, hold JUGGLE, press KICK") : L("Chờ còi rồi vuốt lên ở nửa phải", "Wait for the whistle, then swipe up on the right"),
             classic ? L("Chạy tới cầu rồi bấm ĐỠ", "Run to the shuttle and press RECEIVE")
                     : L("Chạy tới cầu rồi chạm nhanh để đỡ", "Run to the shuttle and tap to receive"),
             classic ? L("Khi cầu tới gần, bấm ĐÁ QUA", "When it is close, press KICK")
@@ -118,8 +118,8 @@ public partial class Game
             // Phần combo: 5 nút ĐÁ / TÂNG / XOÁY / CỨU / HERO
             float cw = 640, cx = uiW / 2 - cw / 2;
             Panel(new Rect(cx, 184, cw, 196), new Color(.04f, .13f, .23f, .92f));
-            Text(new Rect(cx, 192, cw, 28), L("COMBO 5 NÚT", "5-BUTTON COMBOS"), stMid, Yellow);
-            string[] combos = {
+            Text(new Rect(cx, 192, cw, 28), classic ? L("COMBO 5 NÚT", "5-BUTTON COMBOS") : L("VUỐT CHẠM MỘT NGÓN + NÚT HERO", "ONE-FINGER SWIPES + HERO BUTTON"), stMid, Yellow);
+            string[] combos = classic ? new[] {
                 L("Giữ TÂNG: tâng cao hơn  •  nhấp TÂNG: tâng thấp",
                   "Hold JUGGLE: higher  •  tap JUGGLE: lower"),
                 L("TÂNG cao + ĐÁ = MÓC trên không",
@@ -129,7 +129,18 @@ public partial class Game
                 L("TÂNG thấp + XOÁY = xoáy sát lưới",
                   "Low JUGGLE + SPIN = net spin"),
                 L("CỨU + ĐÁ = phản công  •  XOÁY + ĐÁ = đá cong",
-                  "RESCUE + KICK = counter  •  SPIN + KICK = curve kick") };
+                  "RESCUE + KICK = counter  •  SPIN + KICK = curve kick") }
+            : new[] {
+                L("Chạm nhanh: tâng thấp/đỡ  •  giữ rồi thả: tâng cao",
+                  "Tap: low juggle/receive  •  hold & release: high juggle"),
+                L("Vuốt lên: đá, lệch hướng chọn điểm rơi; cầu cao = MÓC",
+                  "Swipe up: kick toward swipe; high ball = HOOK"),
+                L("Tâng cao + vuốt xuống nhanh: ĐẬP SÀN",
+                  "High juggle + fast swipe down: FLOOR SMASH"),
+                L("Vuốt cong: XOÁY  •  vuốt ngang nhanh: dash cứu",
+                  "Curved swipe: SPIN  •  fast side swipe: rescue dash"),
+                L("Vuốt xuống cầu thấp: CỨU, vuốt lên ngay: phản công  •  HERO bấm nút riêng",
+                  "Swipe down low ball: RESCUE, swipe up: counter  •  HERO has its own button") };
             for (int i = 0; i < combos.Length; i++)
                 Text(new Rect(cx + 24, 228 + i * 28, cw - 48, 26), combos[i], stSmall, Color.white);
             if (OrangeBtn(new Rect(uiW / 2 - 100, 394, 200, 50), L("VÀO TRẬN", "PLAY"), stBtn))

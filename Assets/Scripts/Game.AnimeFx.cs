@@ -49,6 +49,32 @@ public partial class Game
         if (flightFxPerfect) accent = Color.white;
     }
 
+    // Texture vệt sáng riêng từng kiểu đá/ultimate (fx_* trong MenuV2)
+    string FlightFxTexName()
+    {
+        if (flightFxHero >= 0)
+            return flightFxHero == 0 ? "fx_ulti_tia_chop" : flightFxHero == 1 ? "fx_ulti_be_mit"
+                 : flightFxHero == 2 ? "fx_ulti_cau_ut" : "fx_ulti_chi_dai";
+        switch (flightFxKind)
+        {
+            case "juggle": case "servejuggle": case "receive": case "chest": return "fx_juggle";
+            case "rescue": case "block": return "fx_rescue";
+            case "spin": return "fx_spin";
+            case "fire": return "fx_hook";
+            case "slam": return "fx_slam";
+            default: return "fx_kick";
+        }
+    }
+    string flightFxTexApplied = "";
+    void ApplyFlightFxTexture()
+    {
+        if (shuttleTrail == null || shuttleTrail.material == null) return;
+        string n = FlightFxTexName();
+        if (n == flightFxTexApplied) return;
+        var tex = MenuTex(n);
+        if (tex != null) { shuttleTrail.material.mainTexture = tex; flightFxTexApplied = n; }
+    }
+
     bool FlightSoft => flightFxKind == "juggle" || flightFxKind == "servejuggle" ||
                        flightFxKind == "receive" || flightFxKind == "chest";
 
@@ -74,6 +100,7 @@ public partial class Game
         flightFxPerfect = perfect;
         flightFxT = 0f;
         flightFxEmit = 0f;
+        flightFxTexApplied = "";
         if (shuttleTrail != null) shuttleTrail.Clear();
 
         FlightColors(out Color main, out Color accent);
@@ -110,6 +137,7 @@ public partial class Game
             shuttleTrail.endColor = new Color(1f, .45f, .15f, 0f);
             return;
         }
+        ApplyFlightFxTexture();
         FlightColors(out Color main, out Color accent);
         float width, time, minSpd;
         if (flightFxHero >= 0) { width = .30f; time = .62f; minSpd = 1.2f; }
@@ -129,6 +157,7 @@ public partial class Game
         shuttleTrail.time = time * Mathf.Clamp(.75f + spd * .035f, .75f, 1.25f);
         shuttleTrail.startWidth = width * Mathf.Clamp(.7f + spd * .045f, .7f, 1.3f);
         shuttleTrail.endWidth = 0f;
+        main = Color.Lerp(main, Color.white, .65f); // texture fx đã có màu riêng
         main.a = FlightSoft ? .72f : .94f;
         accent.a = 0f;
         shuttleTrail.startColor = main;

@@ -15,7 +15,7 @@ using UnityEngine.Networking;
 public static class HotStore
 {
     public const int AppVersionCode = 52; // khớp BuildScript bundleVersionCode
-    public const string AppVersionName = "1.10.0";
+    public const string AppVersionName = "1.11.0";
     public const string ManifestUrl =
         "https://raw.githubusercontent.com/soncoivotam97/Shuttlebreaker/main/unity-hot.json";
     // Hot v4 (và cũ hơn) làm trắng nhân vật/đen map trên POCO: backdrop alpha

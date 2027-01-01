@@ -64,7 +64,8 @@ public partial class Game : MonoBehaviour
     public int selChar, selOutfit, selShuttle, selMap, selMode, selDiff, maxTouches;
     public bool swipeMode, showButtons, soundOn, musicOn, langEN, replayOn, vibrateOn;
     public float musicVol = .8f, sfxVol = .9f; // slider âm lượng nhạc / hiệu ứng 0..1
-    public int touchMode; // 0 Cổ điển (nút+vuốt) · 1 Vuốt thông minh (tap đỡ/tâng, vuốt đá, 2 chạm dash)
+    public int touchMode; // 0 Cổ điển (chỉ nút, tắt vuốt chạm) · 1 Vuốt chạm một ngón + 1 nút HERO
+    public bool ButtonsOn => touchMode == 0 && showButtons; // bật nút thì tắt vuốt/tap điều khiển, tránh xung đột
     public static readonly string[] TouchModeNames = { "Cổ điển", "Vuốt thông minh" };
     public int quality; // 0 low 1 med 2 high
     // góc nhìn camera trong trận: 0 cao toàn sân · 1 gần thấp · 2 trên cao · 3 chéo sân
@@ -174,6 +175,7 @@ public partial class Game : MonoBehaviour
     public bool aiming; public Vector2 aimStart, aimCur; public Vector3 aimTarget; public float aimPower;
     Vector2 aimSmoothCur; Vector3 aimTargetRaw; bool aimSnap; // vuốt mượt, chống giật khi trúng bot
     public string chargeKind = ""; float chargeT;
+    readonly List<Vector2> aimPath = new List<Vector2>(); // đường vuốt để nhận vuốt cong xoáy
     // joystick
     public bool joyActive; public Vector2 joyBase, joyCur; int joyPointer = -1, aimPointer = -1;
     float loadT;
@@ -1947,7 +1949,7 @@ public partial class Game : MonoBehaviour
         else if (TouchDistance(me) <= 1.18f) juggleBufferT = .18f; // chỉ đệm khi đã chạy gần cầu
         else { juggleBufferT = 0; Toast("Chưa tới cầu — chạy lại gần!"); }
     }
-    public void PlayerDashRescue()
+    public void PlayerDashRescue(float screenDirX = 0f)
     {
         if (screen != Scr.Match || paused || dashT > 0 || PointLocked) return;
         float cost = HeroTypeOf(selChar) == 0 ? .10f : .17f;
@@ -1956,6 +1958,9 @@ public partial class Game : MonoBehaviour
         var landing = PredictLanding();
         dashDest = new Vector3(Mathf.Clamp(landing.x, -2.35f, 2.35f), 0,
             Mathf.Clamp(landing.z + .34f, .28f, 4.65f));
+        if (Mathf.Abs(screenDirX) > .1f) // vuốt ngang: lướt đúng hướng trên màn hình (camera nhìn -Z nên X thế giới đảo)
+            dashDest = new Vector3(Mathf.Clamp(me.pos.x - Mathf.Sign(screenDirX) * 1.45f, -2.45f, 2.45f), 0,
+                Mathf.Clamp(Mathf.Lerp(me.pos.z, dashDest.z, .45f), .28f, 4.65f));
         dashT = .42f; dashRescue = true; rescueFlag = true; grazeSave = true; rescuePrimeT = 2.6f;
         PlayClip(me, "rescue");
         Burst(me.pos + Vector3.up * .45f, new Color(.08f, .92f, .70f), 26, 2.6f);
@@ -2140,6 +2145,72 @@ public partial class Game : MonoBehaviour
         }
     }
 
+
+    // Vuốt chạm một ngón (touchMode 1): hướng vuốt = ý định, độ dài/tốc độ = lực,
+    // độ cao cầu + combo quyết định chiêu. HERO giữ nút riêng, không gán cử chỉ.
+    void HandleSwipeGesture(Vector2 d, float dur)
+    {
+        float H = Screen.height;
+        float len = d.magnitude;
+        float speed = len / Mathf.Max(dur, .05f); // px/giây
+        // chạm nhanh tâng thấp/đỡ; giữ yên rồi thả tâng cao theo thời gian giữ
+        if (len <= H * .055f)
+        {
+            float jp = dur < .24f ? .30f : Mathf.Clamp(.38f + (dur - .24f) * .85f, .38f, .95f);
+            if (IncomingToMe()) PlayerReceive(jp); else PlayerJuggle(jp);
+            return;
+        }
+        // vuốt cong vòng cung = XOÁY (độ lệch khỏi dây cung + đường đi dài hơn dây)
+        float pathLen = 0, maxDev = 0;
+        for (int i = 1; i < aimPath.Count; i++) pathLen += Vector2.Distance(aimPath[i - 1], aimPath[i]);
+        if (len > 1f)
+            foreach (var q in aimPath)
+            {
+                Vector2 rel = q - aimStart;
+                maxDev = Mathf.Max(maxDev, Mathf.Abs(rel.x * d.y - rel.y * d.x) / len);
+            }
+        bool curved = maxDev > H * .055f && pathLen > len * 1.16f;
+        float power = Mathf.Clamp(.34f + len / (H * .62f) + Mathf.Clamp01(speed / (H * 2.6f)) * .22f, .35f, 1f);
+        Vector3 shot = OverHit(aimTarget, power);
+        if (curved)
+        {
+            if (comboWindow > 0 && comboKind == "low" && CanTouch("spin")) { PlayerSkill(0); return; }
+            if (skillCd[0] > 0) { Toast("XOÁY đang hồi!"); return; }
+            spinPrimeT = 2.6f;
+            if (CanTouch("spin") || phase == "serve") PlayerKickTo(shot, Mathf.Max(power, .58f)); // kick + spinPrime = đá cong
+            else Toast("XOÁY sẵn sàng — vuốt lên để đá cong");
+            return;
+        }
+        // vuốt ngang nhanh = dash/lướt cứu theo hướng vuốt
+        if (Mathf.Abs(d.x) > Mathf.Abs(d.y) * 1.55f && len > H * .10f)
+        {
+            if (skillCd[2] > 0) { Toast("CỨU đang hồi!"); return; }
+            skillCd[2] = HeroTypeOf(selChar) == 3 ? 1.4f : 2f;
+            PlayerDashRescue(Mathf.Sign(d.x));
+            return;
+        }
+        if (d.y < -H * .07f) // vuốt xuống
+        {
+            bool highBall = (comboWindow > 0 && comboKind == "high") || shuttlePos.y >= 1.02f;
+            if (highBall && speed > H * .85f && CanTouch("slam"))
+            {
+                comboWindow = 0; me.jumpV = Mathf.Max(me.jumpV, 4.2f * me.jumpStat);
+                Toast("ĐẬP SÀN!");
+                PlayerKickTo(shot, Mathf.Max(power, .92f), "slam");
+            }
+            else // cầu thấp: cứu; cứu xong vuốt lên ngay là phản công (rescuePrimeT)
+            {
+                if (skillCd[2] > 0) { Toast("CỨU đang hồi!"); return; }
+                skillCd[2] = HeroTypeOf(selChar) == 3 ? 1.4f : 2f;
+                PlayerDashRescue();
+            }
+            return;
+        }
+        // vuốt lên (kể cả lệch trái/phải chọn hướng): đá; cầu cao sau tâng cao tự thành MÓC
+        // qua combo trong PlayerKickTo, sau cứu tự phản công, sau xoáy tự đá cong.
+        PlayerKickTo(shot, power);
+    }
+
     // ---------- input ----------
     void HandleInput(float dt)
     {
@@ -2163,13 +2234,15 @@ public partial class Game : MonoBehaviour
                 else if (pt.pos.x >= W * .44f && aimPointer == -1)
                 {
                     
-                    if (touchMode == 0 && OverHeroBtn(pt.pos)) { PlayerHero(); continue; }
-                    if (touchMode == 0 && OverRescueBtn(pt.pos)) { PlayerSkill(2); continue; }
+                    if (touchMode == 1 && OverHeroBtn(pt.pos)) continue; // nút HERO riêng, GUI bấm khi thả
+                    if (ButtonsOn && OverHeroBtn(pt.pos)) { PlayerHero(); continue; }
+                    if (ButtonsOn && OverRescueBtn(pt.pos)) { PlayerSkill(2); continue; }
+                    if (ButtonsOn && !OverButton(pt.pos)) continue; // bật nút: vuốt/tap ngoài nút không điều khiển
                     aimPointer = pt.id; aimStart = pt.pos; aimCur = pt.pos; aiming = true; aimSnap = true;
-                    chargeT = 0;
+                    chargeT = 0; aimPath.Clear(); aimPath.Add(pt.pos);
                     // giữ nút skill/kick: vuốt chọn hướng, giữ tăng lực, thả đá
                     chargeKind = "";
-                    if (touchMode == 0 && OverButton(pt.pos))
+                    if (ButtonsOn && OverButton(pt.pos))
                     {
                         float k = Screen.height / UH;
                         var ui = new Vector2(pt.pos.x / k, UH - pt.pos.y / k);
@@ -2188,18 +2261,14 @@ public partial class Game : MonoBehaviour
             {
                 if (pt.id == joyPointer) joyCur = pt.pos;
                 if (pt.id == aimPointer)
-                { aimCur = pt.pos; chargeT += dt; UpdateAim(); }
+                { aimCur = pt.pos; chargeT += dt; if (aimPath.Count == 0 || Vector2.Distance(aimPath[aimPath.Count - 1], pt.pos) > 6f) aimPath.Add(pt.pos); UpdateAim(); }
             }
             if (pt.up)
             {
                 if (pt.id == joyPointer)
                 {
-                    if (Vector2.Distance(joyBase, joyCur) < H * .045f)
-                    {
-                        if (touchMode == 1 && time - lastLeftTapT < .38f) PlayerDashRescue();
-                        else PlayerJuggle();
-                        lastLeftTapT = time;
-                    }
+                    // nửa trái chỉ joystick chạy; tâng/đá bằng vuốt một ngón ở nửa phải
+                    lastLeftTapT = time;
                     joyPointer = -1; joyActive = false;
                 }
                 if (pt.id == aimPointer)
@@ -2222,12 +2291,15 @@ public partial class Game : MonoBehaviour
                         if (chargeKind == "spin") skillCd[0] = 6;
                         PlayerKickTo(shot, aimPower, chargeKind);
                     }
-                    else if (chargeKind == "" && swipeMode && drag > H * .09f)
+                    else if (chargeKind == "" && touchMode == 1)
+                    {
+                        aimPath.Add(aimCur);
+                        HandleSwipeGesture(aimCur - aimStart, chargeT);
+                    }
+                    else if (chargeKind == "" && !ButtonsOn && swipeMode && drag > H * .09f)
                         PlayerKickTo(shot, aimPower);
-                    else if (chargeKind == "" && touchMode == 1 && drag <= H * .09f && chargeT > .75f)
-                        PlayerHero(); // vuốt thông minh: giữ lâu = hero skill
-                    else if (chargeKind == "" && drag <= H * .09f)
-                        PlayerJuggle(); // tap nhanh = đỡ/tâng
+                    else if (chargeKind == "" && !ButtonsOn && drag <= H * .09f)
+                        PlayerJuggle(); // tap nhanh = đỡ/tâng (chỉ khi tắt nút)
                     aiming = false; chargeKind = "";
                 }
             }
@@ -2259,7 +2331,7 @@ public partial class Game : MonoBehaviour
     // không còn rect cứng của bố cục cũ.
     bool OverBtnKind(Vector2 screenPos, string kind)
     {
-        if (!showButtons) return false;
+        if (!showButtons && !(touchMode == 1 && kind == "hero")) return false;
         float scale = Screen.height / UH;
         uiW = Screen.width / scale;
         var ui = new Vector2(screenPos.x / scale, UH - screenPos.y / scale);

@@ -353,9 +353,14 @@ public partial class Game
         else Circle(pad, new Color(.05f, .55f, .95f, .45f));
         if (empty)
         {
-            float bob = Mathf.Sin(t * 2.6f) * 3f;
-            ShadowText(new Rect(cx - 30, footY - 74 + bob, 60, 52), "+",
-                St(stBig, 48), new Color(.80f, .98f, 1f, 1f));
+            // Popup mô tả hero đang mở: ẩn dấu + ghế trống để không
+            // lộ/đè sau panel popup (bục pha lê vẫn hiện mờ sau lớp phủ).
+            if (heroPopup < 0)
+            {
+                float bob = Mathf.Sin(t * 2.6f) * 3f;
+                ShadowText(new Rect(cx - 30, footY - 74 + bob, 60, 52), "+",
+                    St(stBig, 48), new Color(.80f, .98f, 1f, 1f));
+            }
             return new Rect(cx - 72 * k, footY - 78, 144 * k, 118 * k + 44);
         }
         return pad;
@@ -545,7 +550,7 @@ public partial class Game
             var padHit = DrawSeatPad(cx, y, empty, k);
             if (empty)
             {
-                if (GUI.Button(padHit, "", stInvisible))
+                if (heroPopup < 0 && GUI.Button(padHit, "", stInvisible))
                 {
                     if (i >= max && netHost) SetDoubles(true);
                     else OpenSeatInvite();
@@ -682,6 +687,10 @@ public partial class Game
         DrawLobbySeats(); // bệ/pill tên/nút ghế đè mép trên panel thẻ như demo
         DrawKickConfirm();
         DrawLobbyInvitePopup();
+        // Popup mô tả hero vẽ sau cùng, trên cả bệ ghế/bảng tên:
+        // trước đây vẽ trong DrawLobbyCharCards nên dấu + ghế trống
+        // và bảng tên (DrawLobbySeats vẽ sau) đè lên panel popup.
+        if (heroPopup >= 0 && heroPopup < Chars.Length) DrawHeroPopup(heroPopup);
     }
 
     // Tag tên dưới bục nhân vật 3D + bệ ghế phát sáng như demo:
@@ -711,7 +720,8 @@ public partial class Game
             float bx = pos[i].x, by = pos[i].y;
             bool empty = i >= MaxSeats || i >= seats.Count || SeatEmpty(seats[i]);
             var padHit = DrawSeatPad(bx, by, empty, i == 3 ? .76f : .60f);
-            if (empty && GUI.Button(padHit, "", stInvisible))
+            // popup hero đang mở: ghế trống không nhận bấm xuyên panel
+            if (empty && heroPopup < 0 && GUI.Button(padHit, "", stInvisible))
             {
                 if (i >= MaxSeats && netHost) SetDoubles(true);
                 else OpenSeatInvite();
@@ -1184,6 +1194,9 @@ public partial class Game
         {
             var r = new Rect(x0 + i * (cw + gap), y0, cw, chh);
             DrawCharCard2(r, i, i == curChar);
+            // popup hero đang mở: thẻ không nhận chạm xuyên panel,
+            // chạm ngoài popup chỉ đóng popup (DrawHeroPopup lo)
+            if (heroPopup >= 0) continue;
             // ấn giữ card: popup chỉ số + ultimate; chạm ngắn: chọn nhân vật
             var ev = Event.current;
             if (ev.type == EventType.MouseDown && r.Contains(ev.mousePosition))
@@ -1208,32 +1221,89 @@ public partial class Game
             }
             if (ev.type == EventType.MouseUp && cardPress == i) cardPress = -1;
         }
-        if (heroPopup >= 0 && heroPopup < Chars.Length) DrawHeroPopup(heroPopup);
+        // popup hero vẽ ở cuối DrawOnline (trên cùng), không vẽ ở đây
     }
+    // Popup mô tả hero (ấn giữ thẻ): cùng họ khung kính MenuV2Panel
+    // với bạn bè/hồ sơ/cài đặt/tạm dừng — trước đây dùng GlassPill
+    // (bo góc = nửa chiều cao) nên panel thành hình oval lệch tông,
+    // chữ passive/ultimate tràn mép dưới oval. Vẽ sau cùng trong
+    // DrawOnline; dấu + ghế trống đã ẩn trong DrawSeatPad.
     void DrawHeroPopup(int i)
     {
         var c = Chars[i];
-        GUI.color = new Color(.01f,.04f,.10f,.62f); GUI.DrawTexture(new Rect(0,0,uiW,UH), texWhite); GUI.color = Color.white;
-        float pw = 460, ph = 330, px = uiW/2-pw/2, py = UH/2-ph/2;
-        GlassPill(new Rect(px,py,pw,ph), new Color(.03f,.13f,.30f,.97f), CyanBorder);
-        var av = MenuTex("avatar_char"+i);
-        if (av != null) GUI.DrawTexture(new Rect(px+24,py+22,92,92), av, ScaleMode.ScaleToFit, true);
-        ShadowText(new Rect(px+128,py+20,pw-150,38), c.name+"  "+c.num, St(stBig,28,align:TextAnchor.MiddleLeft), Color.white);
-        ShadowText(new Rect(px+128,py+58,pw-150,28), c.cls, St(stMid,15,align:TextAnchor.MiddleLeft), CyanLight);
-        string[] labels = { L("Tốc độ","Speed"), L("Nhảy","Jump"), L("Lực","Power"), L("Kiểm soát","Control") };
+        GUI.color = new Color(.01f, .04f, .10f, .62f);
+        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
+        GUI.color = Color.white;
+        float pw = 540, ph = 384, px = uiW / 2 - pw / 2, py = UH / 2 - ph / 2;
+        var pr = new Rect(px, py, pw, ph);
+        MenuV2Panel(pr, "hero");
+        // vệt màu nhân vật dưới tiêu đề, nhận diện hero theo màu thẻ
+        var heroCol = i < CharCardCols.Length ? CharCardCols[i] : c.col;
+        RoundRect(new Rect(px + 36, py + 132, pw - 72, 3),
+            new Color(heroCol.r, heroCol.g, heroCol.b, .85f), 1.5f);
+        // avatar tròn trong khung frame_avatar, đồng bộ hồ sơ/menu
+        var avR = new Rect(px + 36, py + 26, 96, 96);
+        Circle(new Rect(avR.x - 4, avR.y - 4, avR.width + 8, avR.height + 8),
+            new Color(heroCol.r, heroCol.g, heroCol.b, .35f));
+        var av = MenuTex("avatar_char" + i);
+        if (av != null) DrawCircleAvatar(avR, av);
+        var avFrame = MenuTex("frame_avatar");
+        if (avFrame != null)
+            GUI.DrawTexture(new Rect(avR.x - 13, avR.y - 13, avR.width + 26, avR.height + 26),
+                avFrame, ScaleMode.StretchToFill, true);
+        // tên + số áo pill vàng + class, chừa góc phải cho nút đóng
+        ShadowText(new Rect(px + 152, py + 30, pw - 220, 40), c.name,
+            St(stBig, 30, align: TextAnchor.MiddleLeft), Color.white);
+        var numR = new Rect(px + pw - 118, py + 58, 52, 26);
+        GlassPill(numR, new Color(.35f, .20f, .02f, .92f), GoldSoft);
+        ShadowText(numR, c.num, St(stMid, 16), GoldSoft);
+        ShadowText(new Rect(px + 152, py + 74, pw - 188, 28), c.cls,
+            St(stMid, 15, align: TextAnchor.MiddleLeft), CyanLight);
+        ShadowText(new Rect(px + 152, py + 100, pw - 188, 24),
+            L("Ấn giữ thẻ để xem · chạm ngoài để đóng", "Long-press card · tap outside to close"),
+            St(stMid, 12, align: TextAnchor.MiddleLeft), new Color(.62f, .88f, 1f, .65f));
+        // 4 thanh chỉ số: nhãn cyan, rãnh tối viền cyan, ruột màu hero
+        // có vệt bóng, số trong pill kính vàng
+        string[] labels = { L("Tốc độ", "Speed"), L("Nhảy", "Jump"), L("Lực", "Power"), L("Kiểm soát", "Control") };
         float[] vals = { c.speed, c.jump, c.power, c.control };
-        for (int k=0;k<4;k++)
+        for (int k = 0; k < 4; k++)
         {
-            float y = py+126+k*34;
-            ShadowText(new Rect(px+28,y,120,26), labels[k], St(stMid,15,align:TextAnchor.MiddleLeft), CyanLight);
-            RoundRect(new Rect(px+150,y+5,210,14), new Color(1,1,1,.16f), 7);
-            RoundRect(new Rect(px+150,y+5,210*Mathf.Clamp01(vals[k]/1.3f),14), c.col, 7);
-            ShadowText(new Rect(px+368,y,60,26), Mathf.RoundToInt(vals[k]*100).ToString(), St(stMid,16), GoldSoft);
+            float y = py + 148 + k * 31;
+            ShadowText(new Rect(px + 36, y, 112, 26), labels[k],
+                St(stMid, 15, align: TextAnchor.MiddleLeft), CyanLight);
+            var track = new Rect(px + 156, y + 6, 252, 14);
+            RoundRect(new Rect(track.x - 1.5f, track.y - 1.5f, track.width + 3, track.height + 3),
+                new Color(.25f, .85f, 1f, .45f), 8.5f);
+            RoundRect(track, new Color(.01f, .05f, .12f, .92f), 7);
+            float fw = Mathf.Max(14f, track.width * Mathf.Clamp01(vals[k] / 1.3f));
+            RoundRect(new Rect(track.x, track.y, fw, track.height), heroCol, 7);
+            RoundRect(new Rect(track.x + 3, track.y + 2, Mathf.Max(8f, fw - 6), 5),
+                new Color(1, 1, 1, .35f), 2.5f);
+            var valR = new Rect(px + 424, y + 1, 56, 24);
+            GlassPill(valR, new Color(.03f, .12f, .26f, .92f), CyanBorder);
+            ShadowText(valR, Mathf.RoundToInt(vals[k] * 100).ToString(), St(stMid, 15), GoldSoft);
         }
-        ShadowText(new Rect(px+28,py+266,pw-56,26), c.passive, St(stMid,14,align:TextAnchor.MiddleLeft), Color.white);
-        ShadowText(new Rect(px+28,py+292,pw-56,26), "ULTIMATE: "+c.hero, St(stMid,15,align:TextAnchor.MiddleLeft), GoldSoft);
-        if (GUI.Button(new Rect(px+pw-48,py+10,38,38), "✕", St(stMid,20))) heroPopup = -1;
+        // nội tại + ultimate: hai hàng kính riêng, chữ inset trong hàng
+        // (bỏ tiền tố "Skill:" thừa trong c.hero để không thành
+        // "ULTIMATE: Skill: ..." như ảnh anh chụp)
+        string ult = c.hero ?? "";
+        if (ult.StartsWith("Skill: ")) ult = ult.Substring(7);
+        var pasR = new Rect(px + 36, py + 278, pw - 72, 40);
+        GlassPill(pasR, new Color(.03f, .12f, .26f, .92f), CyanBorder);
+        ShadowText(new Rect(pasR.x + 18, pasR.y, pasR.width - 36, pasR.height),
+            L("Nội tại: ", "Passive: ") + c.passive,
+            St(stMid, 14, align: TextAnchor.MiddleLeft), Color.white);
+        var ultR = new Rect(px + 36, py + 326, pw - 72, 40);
+        GlassPill(ultR, new Color(.30f, .16f, .02f, .94f), GoldSoft);
+        ShadowText(new Rect(ultR.x + 18, ultR.y, ultR.width - 36, ultR.height),
+            "ULTIMATE: " + ult,
+            St(stMid, 15, align: TextAnchor.MiddleLeft), GoldSoft);
+        // nút đóng vòng tròn đỏ chữ X (glyph ✕ thiếu font thành ô vuông)
+        var xr = new Rect(px + pw - 54, py + 16, 36, 36);
+        Circle(xr, new Color(.88f, .20f, .18f, .96f));
+        ShadowText(xr, "X", St(stMid, 17), Color.white);
+        if (GUI.Button(xr, "", stInvisible)) heroPopup = -1;
         var ev = Event.current;
-        if (ev.type == EventType.MouseDown && !new Rect(px,py,pw,ph).Contains(ev.mousePosition)) heroPopup = -1;
+        if (ev.type == EventType.MouseDown && !pr.Contains(ev.mousePosition)) heroPopup = -1;
     }
 }

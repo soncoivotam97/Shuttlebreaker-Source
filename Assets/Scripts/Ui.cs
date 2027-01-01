@@ -158,6 +158,8 @@ public partial class Game
     // răng) + huy hiệu riêng ở góc trái trên + vệt sáng nhấn riêng.
     //   friends: icon cộng đồng · profile: để trống góc (đã có avatar lớn)
     //   pause: icon pause · buttons: icon ĐÁ · win: quả cầu đá
+    //   hero: popup mô tả hero, để trống góc (đã có avatar hero lớn),
+    //         ruột gần đục hẳn để ghế/dấu + sau panel không xuyên qua
     // Thiếu asset khung -> GlassPanel vẽ tay cùng tông, huy hiệu vẫn vẽ.
     void MenuV2Panel(Rect r, string kind = "settings")
     {
@@ -169,24 +171,26 @@ public partial class Game
         {
             Panel(new Rect(r.x, r.y + 7, r.width, r.height), new Color(0, .05f, .12f, .45f));
             // Ruột cài đặt gần như đục hẳn để sân/lưới không xuyên qua
-            // làm rối slider; các panel khác vẫn giữ kính trong nhẹ.
+            // làm rối slider; popup hero cũng đục để dấu + ghế trống
+            // và bảng tên sau panel không lộ qua ruột kính. Các panel
+            // khác vẫn giữ kính trong nhẹ.
             Panel(new Rect(r.x + 14, r.y + 14, r.width - 28, r.height - 28),
-                settings ? new Color(.015f, .07f, .18f, .97f)
+                settings || kind == "hero" ? new Color(.015f, .07f, .18f, .97f)
                          : new Color(.03f, .12f, .26f, .84f));
             float bl = Mathf.Min(76f, r.width * .18f), bt = Mathf.Min(62f, r.height * .22f);
             float bb = Mathf.Min(46f, r.height * .16f);
             DrawTex9(r, tex, bl, bl, bt, bb);
         }
         // vệt sáng nhấn riêng từng màn, vẫn cùng tông kính cyan/vàng
-        Color accent = kind == "profile" || kind == "win"
+        Color accent = kind == "profile" || kind == "win" || kind == "hero"
             ? new Color(1f, .72f, .15f, .12f)          // vàng: hồ sơ / kết quả
             : kind == "pause"
             ? new Color(1f, .55f, .25f, .11f)          // cam ấm: tạm dừng
             : new Color(.35f, .75f, 1f, .10f);         // cyan: còn lại
         Panel(new Rect(r.x + 24, r.y + 18, r.width - 48, 40), accent);
         // Cài đặt: bánh răng có sẵn trong panel_settings.
-        // Hồ sơ: để trống góc, không avatar (đã có avatar lớn ở giữa).
-        if (settings || kind == "profile") return;
+        // Hồ sơ/hero: để trống góc, không avatar góc (đã có avatar lớn).
+        if (settings || kind == "profile" || kind == "hero") return;
         // huy hiệu góc trái trên, đúng vị trí bánh răng của cài đặt
         string emblem = kind == "friends" ? "icon_community"
             : kind == "pause" ? "icon_pause"
@@ -456,7 +460,10 @@ public partial class Game
         // Bộ 5 nút mới là nút tròn nguyên khối (đã có vòng pha lê riêng),
         // nên khi có skill_icon_* thì không vẽ thêm skill_frame_cyan nữa
         // để tránh hai vòng chồng nhau; thiếu asset mới dùng khung cũ.
-        var skillTex = MenuTex("skill_icon_" + icon);
+        // Nút HERO đổi texture ultimate riêng theo hero đang chọn
+        var skillTex = icon == "shuttle"
+            ? (MenuTex("skill_ulti_" + HeroTypeOf(selChar)) ?? MenuTex("skill_icon_shuttle"))
+            : MenuTex("skill_icon_" + icon);
         var frameTex = skillTex == null && frame != null ? MenuTex(frame) : null;
         if (frameTex != null)
         {
@@ -1707,13 +1714,12 @@ public partial class Game
                 St(stMid, 17, align: TextAnchor.MiddleLeft), Color.white);
             if (SmallCtrlBtn(new Rect(x + cw - 230, y + 1, 230, 38), TouchModeNames[touchMode], true, 15))
             {
-                touchMode = (touchMode + 1) % 2; swipeMode = true;
-                showButtons = touchMode == 0; SavePrefs();
-                Toast(touchMode == 0 ? "Cổ điển: nút + vuốt" : "Vuốt thông minh: tap đỡ/tâng · vuốt đá · 2 chạm dash");
+                touchMode = (touchMode + 1) % 2; showButtons = touchMode == 0; swipeMode = !showButtons; SavePrefs();
+                Toast(touchMode == 0 ? "Cổ điển: chỉ nút, tắt vuốt chạm" : "Vuốt chạm: chạm tâng · giữ tâng cao · vuốt lên đá · xuống cứu/đập · cong xoáy · ngang dash · nút HERO riêng");
             }
             y += row;
             v = ToggleCtrl(x, y, cw, L("Hiện nút đá / skill", "Show kick buttons"), null, showButtons);
-            if (v != showButtons) { showButtons = v; if (!showButtons) swipeMode = true; SavePrefs(); }
+            if (v != showButtons) { showButtons = v; touchMode = v ? 0 : 1; swipeMode = !showButtons; SavePrefs(); Toast(showButtons ? "Bật nút: tắt vuốt chạm" : "Tắt nút: vuốt chạm một ngón + nút HERO"); }
             y += row;
             // Cỡ nút / trái-phải / cao-thấp nằm trong trang sửa nút,
             // tab này chỉ còn lối vào để gọn.
@@ -1838,13 +1844,12 @@ public partial class Game
                 St(stMid, 17, align: TextAnchor.MiddleLeft), Ink);
             if (Chip(new Rect(x + cw - 230, y + 1, 230, 36), TouchModeNames[touchMode], true))
             {
-                touchMode = (touchMode + 1) % 2; swipeMode = true;
-                showButtons = touchMode == 0; SavePrefs();
-                Toast(touchMode == 0 ? "Cổ điển: nút + vuốt" : "Vuốt thông minh: tap đỡ/tâng · vuốt đá · 2 chạm dash");
+                touchMode = (touchMode + 1) % 2; showButtons = touchMode == 0; swipeMode = !showButtons; SavePrefs();
+                Toast(touchMode == 0 ? "Cổ điển: chỉ nút, tắt vuốt chạm" : "Vuốt chạm: chạm tâng · giữ tâng cao · vuốt lên đá · xuống cứu/đập · cong xoáy · ngang dash · nút HERO riêng");
             }
             y += row;
             v = ToggleRow(x, y, cw, L("Hiện nút đá / skill", "Show kick buttons"), showButtons);
-            if (v != showButtons) { showButtons = v; if (!showButtons) swipeMode = true; SavePrefs(); }
+            if (v != showButtons) { showButtons = v; touchMode = v ? 0 : 1; swipeMode = !showButtons; SavePrefs(); Toast(showButtons ? "Bật nút: tắt vuốt chạm" : "Tắt nút: vuốt chạm một ngón + nút HERO"); }
             y += row;
             // như bản V2: cỡ/vị trí nút chỉnh trong trang sửa nút
             if (Chip(new Rect(x + cw / 2 - 130, y, 260, 40),
@@ -2332,13 +2337,14 @@ public partial class Game
         if (phase == "serve" && serveTeam == 0 && !serveWhistled && !(selMode == 2 && !netHost))
             hint = L("Chờ còi...", "Wait for the whistle...");
         else if (phase == "serve" && serveTeam == 0 && Server(0) == me)
-            hint = swipeMode ? L("Bạn giao cầu — vuốt màn hình để đá!", "Your serve — swipe to kick!")
+            hint = ButtonsOn ? L("Bạn giao cầu — giữ TÂNG rồi bấm ĐÁ!", "Your serve — hold JUGGLE then KICK!")
+                             : touchMode == 1 ? L("Bạn giao cầu — chạm giữ tâng cao, vuốt lên đá!", "Your serve — hold to toss high, swipe up to kick!")
                              : L("Bạn giao cầu — bấm ĐÁ QUA!", "Your serve — tap KICK!");
         else if (aiming)
             hint = aimAssistOn ? L("Aim assist: hút vào khoảng trống!", "Aim assist: open space!")
                                : L("Kéo hướng đá — thả đúng lúc cầu cao để ra SIÊU PHẨM!", "Release at peak height for PERFECT!");
         else if (phase == "rally" && ReceiveLabel() == "ĐỠ")
-            hint = L("Cầu tới — tap để ĐỠ chân/ngực!", "Incoming — tap to RECEIVE foot/chest!");
+            hint = ButtonsOn ? L("Cầu tới — bấm TÂNG để đỡ!", "Incoming — press JUGGLE to receive!") : L("Cầu tới — chạm nhanh đỡ, vuốt xuống cứu!", "Incoming — tap to receive, swipe down to rescue!");
         if (hint != null && !TutActive && ShowHints())
         {
             var hr = new Rect(uiW / 2 - 280, 120, 560, 38);
@@ -2376,10 +2382,14 @@ public partial class Game
         if (showButtons && touchMode == 0) DrawSkillButtons();
         else if (touchMode == 1)
         {
-            var hr3 = new Rect(uiW - 190, UH - 64, 172, 46);
-            Pill(hr3, new Color(.04f, .13f, .23f, .68f));
-            ShadowText(hr3, "HERO " + (heroCd > 0 ? Mathf.CeilToInt(heroCd) + "s" : "• tap giữ"),
-                St(stMid, 15), Color.white);
+            // vuốt chạm một ngón + giữ đúng 1 nút HERO (vị trí/cỡ theo tùy chỉnh nút)
+            foreach (var b in BtnLayout())
+                if (b.kind == "hero")
+                {
+                    var r = new Rect(b.cx - b.r, b.cy - b.r, b.r * 2, b.r * 2);
+                    if (SkillBtn(r, "shuttle", "HERO", heroCd, 14, new Color(.15f, .85f, .95f), "skill_frame_cyan") && !btnEdit)
+                        PlayerHero();
+                }
         }
         if (aiming) DrawAim();
         if (!paused) DrawTutorial();
