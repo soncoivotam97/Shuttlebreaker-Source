@@ -6,7 +6,7 @@ using UnityEngine;
 // Ghế: 0 = chủ phòng, 1 = đối thủ chính, 2 = đồng đội chủ phòng, 3 = đồng đội đối thủ.
 public partial class Game
 {
-    class Seat { public string id; public int ch; public string name = "", av = ""; public float seen, active; public bool bot; }
+    class Seat { public string id; public int ch; public string name = "", av = ""; public float seen, active; public bool bot; public int pref; public bool rpc; }
     readonly List<Seat> seats = new List<Seat>();
     // Ghế trống trong lobby host có thể là Seat rỗng (id="") để bot đặt
     // đúng ghế được bấm; gói L chỉ gửi ghế có người/bot nên bản cũ và
@@ -55,7 +55,10 @@ public partial class Game
     // gói reliable nhỏ hơn thì ít nghẽn/trễ hơn trên đường relay.
     static string Q(float v) => Mathf.RoundToInt(v * 100f).ToString(CultureInfo.InvariantCulture);
     static float U(string s) => P(s) * .01f;
-    Vector3 lastSentPos; float lastSentT;
+    Vector3 lastSentPos, lastSentVel; float lastSentT; int snapSeq, lastSnapSeq=-1; float inputTimer;
+    int hostPref; bool hostRpc; // PlayerRef + khả năng RPC unreliable của chủ phòng (từ gói L)
+    readonly List<string> netPending = new List<string>();
+    readonly float[] snapPlayerData = new float[20]; readonly string[] snapClips = new string[4]; readonly Dictionary<string,int> lastInputSeq=new Dictionary<string,int>(); readonly Dictionary<string,Vector3> guestVel=new Dictionary<string,Vector3>();
 
     Player Server(int team)
     {
@@ -107,7 +110,7 @@ public partial class Game
         kickConfirmId = "";
         Net.Disconnect(); seats.Clear(); snapBuf.Clear(); lastSnapPhase = "";
         netStarted = false; netCode = ""; selMode = 0;
-        netPingMs = hostPingMs = -1; netAlert = ""; netWasConnected = false;
+        netPingMs = hostPingMs = -1; netAlert = ""; netWasConnected = false; hostPref = 0; hostRpc = false; netPending.Clear();
     }
     public void NetCreateRoom()
     {
@@ -120,7 +123,7 @@ public partial class Game
         // cùng WiFi ở Nhật ping 115/255ms. Mã cũ không J vẫn vào asia.
         seats.Clear(); seats.Add(new Seat { id = netId, ch = selChar, name = playerName, av = MyAvatarUrl });
         kickedIds.Clear(); kickConfirmId = "";
-        hostPingMs = -1; netAlert = ""; netWasConnected = false;
+        hostPingMs = -1; netAlert = ""; netWasConnected = false; hostPref = 0; hostRpc = false; netPending.Clear(); lastSnapSeq = -1;
         Net.Connect(netCode);
     }
     public void NetJoinRoom()
@@ -128,7 +131,7 @@ public partial class Game
         string c = netJoinCode.Trim().ToUpperInvariant();
         if (c.Length != 6) { netStatus = "Nhập mã phòng 6 ký tự"; return; }
         netHost = false; netStarted = false; mySeat = -1; netCode = c; seats.Clear(); kickConfirmId = "";
-        hostSeen = Time.unscaledTime; hostPingMs = -1; netAlert = ""; netWasConnected = false;
+        hostSeen = Time.unscaledTime; hostPingMs = -1; netAlert = ""; netWasConnected = false; hostPref = 0; hostRpc = false; netPending.Clear(); lastSnapSeq = -1;
         Net.Connect(netCode);
     }
 
@@ -137,12 +140,45 @@ public partial class Game
         if (selMode != 2) return;
         if (netStarted && screen == Scr.Menu) { PlayerPrefs.DeleteKey("lastRoom"); LeaveOnline(); return; }
         if (netStarted && screen == Scr.Win) PlayerPrefs.DeleteKey("lastRoom");
-        string msg;
-        while (Net.Inbox.TryDequeue(out msg))
+        // Latest-wins một lượt quét O(n): gói nhanh S/I dồn cục sau nghẽn
+        // chỉ xử lý bản mới nhất, bỏ gói cũ thay vì phát lại quá khứ gây
+        // giật. Mỗi frame rút tối đa 256 gói vào hàng chờ, xử lý tối đa
+        // 32 gói hoặc ~3ms; phần còn lại để frame sau, không treo frame.
+        // Hàng chờ quá 512 thì bỏ gói nhanh S/I cũ nhất trước, không bao
+        // giờ bỏ gói điều khiển reliable (H/L/Q/K/A).
+        string msg; int drained = 0;
+        while (drained < 256 && Net.Inbox.TryDequeue(out msg)) { netPending.Add(msg); drained++; }
+        if (netPending.Count > 512)
+            for (int i = 0; i < netPending.Count && netPending.Count > 512;)
+                if (netPending[i].StartsWith("S|") || netPending[i].StartsWith("I|")) netPending.RemoveAt(i);
+                else i++;
+        int lastSnapAt = -1; var lastInputAt = new Dictionary<string, int>();
+        for (int i = 0; i < netPending.Count; i++)
         {
-            try { OnNet(msg.Split('|')); }
+            string m = netPending[i];
+            if (m.StartsWith("S|")) lastSnapAt = i;
+            else if (m.StartsWith("I|"))
+            {
+                int cut = m.IndexOf('|', 2);
+                if (cut > 2) lastInputAt[m.Substring(2, cut - 2)] = i;
+            }
+        }
+        float budgetEnd = Time.realtimeSinceStartup + .003f;
+        int done = 0;
+        while (done < netPending.Count && done < 32)
+        {
+            if (done >= 8 && (done & 7) == 0 && Time.realtimeSinceStartup > budgetEnd) break;
+            string m = netPending[done]; int at = done; done++;
+            if (m.StartsWith("S|") && lastSnapAt > at) continue;
+            if (m.StartsWith("I|"))
+            {
+                int cut = m.IndexOf('|', 2);
+                if (cut > 2 && lastInputAt.TryGetValue(m.Substring(2, cut - 2), out int li) && li > at) continue;
+            }
+            try { OnNet(m.Split('|')); }
             catch (System.Exception e) { Debug.Log("Gói mạng lỗi: " + e.Message); }
         }
+        if (done > 0) netPending.RemoveRange(0, done);
         if (netCode == "") return;
         float now = Time.unscaledTime;
         pingT -= Time.unscaledDeltaTime;
@@ -181,9 +217,9 @@ public partial class Game
                 var list = new List<string>();
                 foreach (var s in seats) if (!SeatEmpty(s)) list.Add(s.id + "," + s.ch + "," + (s.bot ? 1 : 0) + "," + System.Uri.EscapeDataString(s.name) + "," + System.Uri.EscapeDataString(s.av));
                 Net.Send("L|" + (netStarted ? 1 : 0) + "|" + (netDoubles ? 1 : 0) + "|" + selMap + "|" +
-                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle + "|" + netPingMs + "|" + bestOf);
+                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle + "|" + netPingMs + "|" + bestOf + "|" + Net.LocalPlayerRaw + "|1");
             }
-            else if (!netStarted) Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(MyAvatarUrl));
+            else Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(MyAvatarUrl) + "|" + Net.LocalPlayerRaw + "|1"); // gửi cả trong trận để chủ phòng cập nhật PlayerRef sau reconnect
         }
         if (!netStarted)
         {
@@ -222,28 +258,65 @@ public partial class Game
             netAlert = "Mất tín hiệu chủ phòng " + (int)(now - hostSeen) + "s — chủ phòng có thể đã rời trận, đang chờ... (tự thoát sau " + Mathf.Max(0, 30 - (int)(now - hostSeen)) + "s)";
         else if (Net.Connected && netAlert.StartsWith("Mất tín hiệu")) netAlert = "";
 
-        netTimer -= Time.unscaledDeltaTime;
-        if (netTimer > 0f || me == null) return;
-        // Rally gửi 30Hz cho mượt; giao cầu/chờ điểm chỉ 15Hz, đỡ nghẽn relay.
-        netTimer = phase == "rally" ? 1f / 30f : 1f / 15f;
+        if (me == null) return;
         if (!netHost)
         {
-            // Đứng yên thì không gửi vị trí liên tục, chỉ heartbeat 4 lần/giây
-            // để chủ phòng biết còn sống; chạm/di chuyển là gửi ngay nhịp này.
+            // Input khách 20Hz khi di chuyển/chạm qua RPC unreliable targeted
+            // chỉ tới chủ phòng; đứng yên chỉ heartbeat 4 lần/giây. Chủ phòng
+            // bản cũ (chưa báo RPC trong gói L) thì lui về reliable như trước.
+            inputTimer -= Time.unscaledDeltaTime;
+            if (inputTimer > 0f) return;
+            inputTimer = 1f / 20f;
             bool moved = Vector3.Distance(me.pos, lastSentPos) > .01f;
             if (moved || touched || now - lastSentT > .25f)
             {
-                Net.Send("I|" + netId + "|" + Q(me.pos.x) + "|" + Q(me.pos.z) + "|" + (touched ? 1 : 0));
-                lastSentPos = me.pos; lastSentT = now;
+                Vector3 vel = now > lastSentT ? (me.pos - lastSentPos) / Mathf.Max(.001f, now - lastSentT) : Vector3.zero;
+                vel = Vector3.ClampMagnitude(vel, 8f);
+                int iseq = ++snapSeq;
+                if (!hostRpc || !Net.SendInputRpc(hostPref, netId, me.pos.x, me.pos.z, touched, iseq, vel.x, vel.z))
+                    Net.Send("I|" + netId + "|" + Q(me.pos.x) + "|" + Q(me.pos.z) + "|" + (touched ? 1 : 0) + "|" + iseq + "|" + Q(vel.x) + "|" + Q(vel.z));
+                lastSentPos = me.pos; lastSentVel = vel; lastSentT = now;
             }
             touched = false; return;
         }
-        var pos = new List<string>();
-        foreach (var p in players) pos.Add(string.Join(",", Q(p.pos.x), Q(p.pos.z), Q(p.jumpY), p.clip, Q(p.clipT), p.isAI ? "1" : "0"));
-        Net.Send(string.Join("|", "S", Q(shuttlePos.x), Q(shuttlePos.y), Q(shuttlePos.z),
-            Q(shuttleVel.x), Q(shuttleVel.y), Q(shuttleVel.z), scoreMe.ToString(), scoreAi.ToString(),
-            phase, serveTeam.ToString(), shuttleLive ? "1" : "0", string.Join(";", pos), touches.ToString(), lastTouchTeam.ToString(), netPingMs.ToString(), setsMe.ToString(), setsAi.ToString(),
-            flightFxKind, flightFxHero.ToString(), Q(flightFxPower), flightFxPerfect ? "1" : "0", flightFxSerial.ToString()));
+        // Snapshot chủ phòng: rally 20Hz, giao cầu/chờ điểm 8Hz, đỡ nghẽn
+        // relay mà interpolation phía khách vẫn mượt.
+        netTimer -= Time.unscaledDeltaTime;
+        if (netTimer > 0f) return;
+        netTimer = phase == "rally" ? 1f / 20f : 1f / 8f;
+        int sseq = ++snapSeq;
+        int pn = Mathf.Min(players.Count, 4);
+        for (int i = 0; i < pn; i++)
+        {
+            var p = players[i]; int b = i * 5;
+            snapPlayerData[b] = p.pos.x; snapPlayerData[b + 1] = p.pos.z;
+            snapPlayerData[b + 2] = p.jumpY; snapPlayerData[b + 3] = p.clipT;
+            snapPlayerData[b + 4] = p.isAI ? 1f : 0f; snapClips[i] = p.clip;
+        }
+        string fallback = null; bool broadcastFallback = false;
+        for (int i = 1; i < seats.Count; i++)
+        {
+            var s = seats[i];
+            if (SeatEmpty(s) || s.bot) continue;
+            if (s.rpc && Net.SendSnapshotRpc(s.pref, sseq, shuttlePos, shuttleVel, scoreMe, scoreAi,
+                    NetRpc.PhaseCode(phase), serveTeam, shuttleLive, touches, lastTouchTeam,
+                    netPingMs, setsMe, setsAi, flightFxKind, flightFxHero, flightFxPower,
+                    flightFxPerfect, flightFxSerial, pn, snapPlayerData, snapClips)) continue;
+            // Khách bản cũ: reliable tới đúng PlayerRef nếu đã biết, chưa
+            // biết thì broadcast một lần (khách mới bỏ bản trùng theo seq).
+            if (fallback == null)
+            {
+                var pos = new List<string>();
+                foreach (var p in players) pos.Add(string.Join(",", Q(p.pos.x), Q(p.pos.z), Q(p.jumpY), p.clip, Q(p.clipT), p.isAI ? "1" : "0"));
+                fallback = string.Join("|", "S", Q(shuttlePos.x), Q(shuttlePos.y), Q(shuttlePos.z),
+                    Q(shuttleVel.x), Q(shuttleVel.y), Q(shuttleVel.z), scoreMe.ToString(), scoreAi.ToString(),
+                    phase, serveTeam.ToString(), shuttleLive ? "1" : "0", string.Join(";", pos), touches.ToString(), lastTouchTeam.ToString(), netPingMs.ToString(), setsMe.ToString(), setsAi.ToString(),
+                    flightFxKind, flightFxHero.ToString(), Q(flightFxPower), flightFxPerfect ? "1" : "0", flightFxSerial.ToString(), sseq.ToString());
+            }
+            if (s.pref > 0) Net.SendReliableTo(s.pref, fallback);
+            else broadcastFallback = true;
+        }
+        if (broadcastFallback) Net.Send(fallback);
     }
 
     void OnNet(string[] a)
@@ -254,15 +327,17 @@ public partial class Game
             if (a.Length < 2 || a[1] == netId) return;
             int k = seats.FindIndex(s => s.id == a[1]);
             if (k >= 0) seats[k].seen = now;
-            if (a[0] == "H" && !netStarted && a.Length > 2)
+            if (a[0] == "H" && a.Length > 2)
             {
-                if (kickedIds.Contains(a[1])) { Net.Send("K|" + a[1] + "|" + netId); return; }
+                if (kickedIds.Contains(a[1])) { if (!netStarted) Net.Send("K|" + a[1] + "|" + netId); return; }
                 int ch = Mathf.Clamp(int.Parse(a[2]), 0, Chars.Length - 1);
                 string nm = a.Length > 3 ? System.Uri.UnescapeDataString(a[3]) : "", pic = a.Length > 4 ? System.Uri.UnescapeDataString(a[4]) : "";
-                if (k >= 0) { seats[k].ch = ch; seats[k].name = nm; seats[k].av = pic; }
+                int pref = 0; bool rpc = a.Length > 6 && a[6] == "1" && int.TryParse(a[5], out pref) && pref > 0;
+                if (k >= 0) { seats[k].ch = ch; seats[k].name = nm; seats[k].av = pic; if (rpc) { seats[k].pref = pref; seats[k].rpc = true; } }
+                else if (netStarted) return; // trong trận không xếp ghế mới, chỉ cập nhật PlayerRef ở trên
                 else
                 {
-                    var joined = new Seat { id = a[1], ch = ch, seen = now, name = nm, av = pic };
+                    var joined = new Seat { id = a[1], ch = ch, seen = now, name = nm, av = pic, pref = rpc ? pref : 0, rpc = rpc };
                     int at = SeatHuman(joined);
                     if (at >= 0)
                     {
@@ -285,8 +360,18 @@ public partial class Game
             if (a[0] == "A" || a.Length > 4 && a[0] == "I" && a[4] == "1") { seats[k].active = now; p.isAI = false; }
             if (a[0] == "I" && a.Length > 3 && !p.isAI)
             {
-                p.pos = new Vector3(m * U(a[2]), 0f, m * U(a[3]));
-                p.moveAmt = Mathf.Lerp(p.moveAmt, .8f, .5f);
+                if (a.Length > 5 && int.TryParse(a[5], out int iseq))
+                {
+                    if (lastInputSeq.TryGetValue(a[1], out int old) && iseq <= old) return;
+                    lastInputSeq[a[1]] = iseq;
+                }
+                Vector3 gp = new Vector3(m * U(a[2]), 0f, m * U(a[3]));
+                Vector3 gv = a.Length > 7 ? new Vector3(m * U(a[6]), 0f, m * U(a[7])) : Vector3.zero;
+                guestVel[a[1]] = gv;
+                // Dự đoán tới hiện tại theo nửa ping khách, bù trễ đường truyền.
+                float ahead = Mathf.Clamp(DisplayPingMs * .0005f, 0f, .12f);
+                p.pos = gp + gv * ahead;
+                p.moveAmt = Mathf.Lerp(p.moveAmt, gv.sqrMagnitude > .04f ? .8f : 0f, .5f);
             }
             else if (a[0] == "A" && a.Length > 5)
             {
@@ -336,6 +421,7 @@ public partial class Game
         if (a[0] == "L" && a.Length > 5)
         {
             hostSeen = now;
+            if (a.Length > 11 && a[11] == "1" && int.TryParse(a[10], out int hp) && hp > 0) { hostPref = hp; hostRpc = true; }
             // đồng bộ map kể cả khi gói L tới sau lúc trận đã bắt đầu
             int map = Mathf.Clamp(int.Parse(a[3]), 0, World.Themes.Length - 1);
             if (map != selMap) { selMap = map; RebuildMap(); }
@@ -369,6 +455,11 @@ public partial class Game
         }
         else if (a[0] == "S" && netStarted && a.Length > 14)
         {
+            if (a.Length > 23 && int.TryParse(a[23], out int sseq))
+            {
+                if (sseq <= lastSnapSeq) return;
+                lastSnapSeq = sseq;
+            }
             hostSeen = now;
             bool flip = (mySeat & 1) == 1;
             float m = flip ? -1f : 1f;
@@ -464,13 +555,21 @@ public partial class Game
         if (snapBuf.Count == 0 || phase == "point" || phase == "over" || cutStage >= 0) return;
         // Trễ render theo ping: ping thấp render sát hiện tại (ít cảm giác lag),
         // ping cao lùi thêm chút cho interpolation không bị giật.
-        float renderT = now - Mathf.Clamp(.045f + DisplayPingMs * .0002f, .055f, .12f);
+        float renderT = now - Mathf.Clamp(.02f + DisplayPingMs * .00015f, .03f, .075f);
         while (snapBuf.Count > 1 && snapBuf[1].t <= renderT) snapBuf.RemoveAt(0);
         var a0 = snapBuf[0];
         if (renderT <= a0.t) { ApplySnap(a0, a0, 0f, true, true); return; }
         // gói mới chưa tới kịp: cầu để vật lý cục bộ chạy tiếp từ trạng thái cuối,
         // người remote giữ vị trí mới nhất thay vì đóng băng cả cảnh
-        if (snapBuf.Count == 1) { ApplySnap(a0, a0, 0f, false, false); return; }
+        if (snapBuf.Count == 1)
+        {
+            // Ngoại suy tối đa 120ms theo vận tốc cầu/người khi gói mới chậm.
+            float ex = Mathf.Min(now - a0.t, .12f);
+            if (pendPlayer == null && phase == "rally") shuttlePos = a0.shuttle + a0.vel * ex;
+            for (int i = 1; i < players.Count && i < a0.pos.Length; i++)
+                if (a0.has[i]) players[i].pos = a0.pos[i];
+            return;
+        }
         var b = snapBuf[1];
         float alpha = Mathf.Clamp01((renderT - a0.t) / Mathf.Max(.001f, b.t - a0.t));
         ApplySnap(a0, b, alpha, true, true);
