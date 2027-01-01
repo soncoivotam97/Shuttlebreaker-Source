@@ -580,7 +580,7 @@ public partial class Game
         Pill(new Rect(chip.x, chip.y + 4, chip.width, chip.height), new Color(0, .15f, .3f, .25f));
         Pill(chip, new Color(1, 1, 1, .94f));
         Circle(new Rect(24, 20, 42, 42), new Color(.98f, .88f, .68f));
-        if (googleAvatarTex != null) DrawCircleAvatar(new Rect(24, 20, 42, 42), googleAvatarTex);
+        if (MyAvatarTex != null) DrawCircleAvatar(new Rect(24, 20, 42, 42), MyAvatarTex);
         else ShadowText(new Rect(24, 18, 42, 42), "●",
             St(stSmall, 22), new Color(.15f, .45f, .95f));
         var ls = new GUIStyle(stMid) { alignment = TextAnchor.MiddleLeft, fontSize = 17 };
@@ -901,7 +901,7 @@ public partial class Game
         // này (trước đây avatar ở (57,68) nên lệch trái 11px).
         var avCenter = new Vector2(bar.x + 68, bar.y + 68);
         var av = new Rect(avCenter.x - 52, avCenter.y - 52, 104, 104);
-        if (googleAvatarTex != null) DrawCircleAvatar(av, googleAvatarTex);
+        if (MyAvatarTex != null) DrawCircleAvatar(av, MyAvatarTex);
         else
         {
             // khách chưa đăng nhập: avatar nhân vật đang chọn, cắt tròn
@@ -1819,14 +1819,19 @@ public partial class Game
         GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
         GUI.color = Color.white;
         GlassPanel(new Rect(px, 84, pw, UH - 150));
+        if (profileEdit) { DrawProfileEdit(px, pw); return; }
         Circle(new Rect(uiW / 2 - 50, 104, 100, 100), GoldSoft);
         Circle(new Rect(uiW / 2 - 44, 110, 88, 88), Chars[selChar].col);
-        if (googleAvatarTex != null) DrawCircleAvatar(new Rect(uiW / 2 - 44, 110, 88, 88), googleAvatarTex);
+        if (MyAvatarTex != null) DrawCircleAvatar(new Rect(uiW / 2 - 44, 110, 88, 88), MyAvatarTex);
         else ShadowText(new Rect(uiW / 2 - 44, 110, 88, 88), Chars[selChar].num, stBig, Color.white);
         var frameAv = MenuTex("frame_avatar");
         if (frameAv != null)
             GUI.DrawTexture(new Rect(uiW / 2 - 52, 102, 104, 104), frameAv);
         ShadowText(new Rect(px, 212, pw, 42), playerName, stBig, Color.white);
+        // bấm avatar hoặc nút Sửa để đổi tên / ảnh
+        if (GUI.Button(new Rect(uiW / 2 - 52, 102, 104, 104), "", stInvisible) ||
+            MenuV2Btn(new Rect(px + pw - 132, 104, 112, 44), "✎ " + L("Sửa", "Edit"), false, 16))
+            OpenProfileEdit();
         ShadowText(new Rect(px, 256, pw, 30),
             "Lv." + level + "  ·  XP " + xp + "/" + (level * 100) + "  ·  " +
             wins + "/" + matches + L(" trận thắng", " wins"), stMid, GoldSoft);

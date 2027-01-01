@@ -78,7 +78,10 @@ public partial class Game
         const string A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         netHost = true; netStarted = false; mySeat = 0; netCode = "";
         for (int i = 0; i < 6; i++) netCode += A[Random.Range(0, A.Length)];
-        seats.Clear(); seats.Add(new Seat { id = netId, ch = selChar, name = playerName, av = googleAvatarUrl });
+        // chủ phòng ở múi giờ Nhật (UTC+9) tạo phòng mã J, nơi khác không dùng J đầu mã
+        bool jp = System.TimeZoneInfo.Local.BaseUtcOffset.TotalHours == 9;
+        netCode = (jp ? "J" : netCode[0] == 'J' ? "K" : netCode.Substring(0, 1)) + netCode.Substring(1);
+        seats.Clear(); seats.Add(new Seat { id = netId, ch = selChar, name = playerName, av = MyAvatarUrl });
         kickedIds.Clear(); kickConfirmId = "";
         hostPingMs = -1; netAlert = ""; netWasConnected = false;
         Net.Connect(netCode);
@@ -136,7 +139,7 @@ public partial class Game
                 Net.Send("L|" + (netStarted ? 1 : 0) + "|" + (netDoubles ? 1 : 0) + "|" + selMap + "|" +
                          maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle + "|" + netPingMs);
             }
-            else if (!netStarted) Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(googleAvatarUrl));
+            else if (!netStarted) Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(MyAvatarUrl));
         }
         if (!netStarted)
         {

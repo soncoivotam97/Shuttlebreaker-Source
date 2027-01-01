@@ -174,7 +174,7 @@ public partial class Game
                 googleName = string.IsNullOrEmpty(user.name) ? user.email : user.name;
                 googleEmail = user.email;
                 googleAvatarUrl = user.picture ?? "";
-                playerName = googleName;
+                playerName = PlayerPrefs.GetString("customName", googleName);
                 PlayerPrefs.SetString("googleName", googleName);
                 PlayerPrefs.SetString("googleEmail", googleEmail);
                 PlayerPrefs.SetString("googleAvatar", googleAvatarUrl);
@@ -205,7 +205,7 @@ public partial class Game
         googleAvatarTex = null;
         firebaseUid = ""; PlayerPrefs.DeleteKey("firebaseUid"); PlayerPrefs.DeleteKey("fbRefresh");
         fbTokenUntil = 0; friends.Clear(); requests.Clear(); invites.Clear();
-        playerName = L("Khách", "Guest");
+        playerName = PlayerPrefs.GetString("customName", L("Khách", "Guest"));
         PlayerPrefs.DeleteKey("googleName");
         PlayerPrefs.DeleteKey("googleEmail");
         PlayerPrefs.DeleteKey("googleAvatar");

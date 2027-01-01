@@ -8,7 +8,7 @@ using Fusion.Photon.Realtime;
 using Fusion.Sockets;
 using UnityEngine;
 
-// Phòng chơi online qua Photon Fusion 2.0.x (Shared Mode), vùng asia.
+// Phòng chơi online qua Photon Fusion 2.0.x (Shared Mode), vùng jp hoặc asia.
 // Giữ nguyên giao diện cũ: Connect / Disconnect / Send / Inbox / Status / Connected.
 public static class Net
 {
@@ -20,7 +20,7 @@ public static class Net
 
     public static bool Connected => runner != null && runner.IsRunning && Status == "connected";
 
-    // Ping (ms) từ máy này tới máy chủ Photon (relay asia), -1 khi chưa nối.
+    // Ping (ms) từ máy này tới máy chủ Photon (relay jp/asia), -1 khi chưa nối.
     // Shared Mode không có host thật trên Photon nên đây chưa gồm đoạn relay -> chủ phòng.
     public static int PingMs
     {
@@ -63,7 +63,9 @@ public static class Net
                     r.AddCallbacks(new Callbacks(mine));
                     runner = r;
                     var settings = PhotonAppSettings.Global.AppSettings.GetCopy();
-                    settings.FixedRegion = "asia"; // mọi máy phải cùng vùng
+                    // mã phòng bắt đầu bằng J = máy chủ Nhật, còn lại = Singapore (gần VN).
+                    // Khách đọc từ mã nên luôn vào đúng máy chủ của chủ phòng.
+                    settings.FixedRegion = room.StartsWith("dacau-J") ? "jp" : "asia";
                     var result = await r.StartGame(new StartGameArgs
                     {
                         GameMode = GameMode.Shared,

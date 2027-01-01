@@ -130,8 +130,34 @@ public partial class Game
     void OpenSolo()
     {
         OpenOnline(); netHost = true; mySeat = 0; netCode = "";
-        seats.Add(new Seat { id = netId, ch = selChar, name = playerName, av = googleAvatarUrl });
+        seats.Add(new Seat { id = netId, ch = selChar, name = playerName, av = MyAvatarUrl });
         while (seats.Count < (netDoubles ? 4 : 2)) AddBot();
+    }
+
+    // Điểm giữa hai bàn chân so với gốc model (mỗi nhân vật lệch một kiểu)
+    readonly Vector3[] lobbyFoot = new Vector3[4];
+
+    static Vector3 FootCenter(GameObject root)
+    {
+        var smr = root.GetComponentInChildren<SkinnedMeshRenderer>();
+        if (smr == null || smr.sharedMesh == null || !smr.sharedMesh.isReadable) return Vector3.zero;
+        var v = smr.sharedMesh.vertices;
+        var toRoot = root.transform.worldToLocalMatrix * smr.transform.localToWorldMatrix;
+        float low = float.MaxValue, high = float.MinValue;
+        for (int n = 0; n < v.Length; n++)
+        {
+            v[n] = toRoot.MultiplyPoint3x4(v[n]);
+            low = Mathf.Min(low, v[n].y); high = Mathf.Max(high, v[n].y);
+        }
+        // chỉ lấy 7% chiều cao dưới cùng (giày), tóc đuôi ngựa/tay không ảnh hưởng
+        var feet = new Bounds(); bool any = false;
+        foreach (var q in v)
+        {
+            if (q.y > low + (high - low) * .07f) continue;
+            if (!any) { feet = new Bounds(q, Vector3.zero); any = true; }
+            else feet.Encapsulate(q);
+        }
+        return Vector3.Scale(new Vector3(feet.center.x, 0, feet.center.z), root.transform.localScale);
     }
 
     IEnumerator LobbyModels()
@@ -155,6 +181,7 @@ public partial class Game
                     if (want < 0) continue;
                     lobbyModels[i] = Glb.BuildCharacter("char" + want, CharTex(want, i == mySeat ? selOutfit : 0), 1.55f, false, out lobbyBones[i]);
                     SetLobbyLayer(lobbyModels[i]);
+                    lobbyFoot[i] = FootCenter(lobbyModels[i]);
                     lobbyChars[i] = want;
                 }
                 PoseLobbyModel(i);
@@ -194,6 +221,7 @@ public partial class Game
         // là quay mặt ra camera (đúng hướng); lobbyYaw chỉ là góc kéo.
         float yaw = sway + lobbyYaw[i];
         root.transform.rotation = Quaternion.Euler(0, yaw, Mathf.Sin(t * 2.3f + ph) * 1.6f);
+        root.transform.position -= root.transform.rotation * lobbyFoot[i]; // đưa giữa hai chân về tâm bục
         var bones = lobbyBones[i];
         if (bones == null) return;
         // vẫy tay phải theo chu kỳ ~7s, mỗi ghế lệch nhau
@@ -283,6 +311,8 @@ public partial class Game
     IEnumerator LoadLobbyAvatar(string url)
     {
         lobbyAvatars[url] = null;
+        if (url.StartsWith("char:")) // người chơi chọn avatar nhân vật
+        { lobbyAvatars[url] = MenuTex("avatar_char" + url.Substring(5)); yield break; }
         using (var req = UnityWebRequest.Get(url))
         {
             yield return req.SendWebRequest();
