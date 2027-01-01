@@ -225,6 +225,7 @@ public partial class Game
     }
     void Text(Rect r, string s, GUIStyle st, Color col)
     {
+        s = Tr(s);
         st = FitStyle(r, s, st);
         var old = st.normal.textColor;
         st.normal.textColor = col;
@@ -233,6 +234,7 @@ public partial class Game
     }
     void ShadowText(Rect r, string s, GUIStyle st, Color col)
     {
+        s = Tr(s);
         st = FitStyle(r, s, st);
         var old = st.normal.textColor;
         st.normal.textColor = new Color(0, .12f, .25f, .55f);
@@ -868,7 +870,7 @@ public partial class Game
     void DrawMenu()
     {
         UpdateMenuBg();
-        var btnPlay = MenuTex(langEN ? "btn_play" : "btn_choi");
+        var btnPlay = LangTex("btn_play", "btn_choi");
         if (menuBgCur == null || btnPlay == null) { DrawMenuOld(); return; }
         if (friendsOpen) { DrawFriends(); return; }
         // đồng bộ bạn bè Firebase như menu cũ (8 giây/lần khi đã đăng nhập)
@@ -1266,9 +1268,11 @@ public partial class Game
             var r = new Rect(px + 420 + i * 74, 318, 66, 42);
             if (Chip(r, touchLbl[i], maxTouches == touchOpts[i])) { maxTouches = touchOpts[i]; SavePrefs(); }
         }
+        if (Chip(new Rect(px + 204, 409, 110, 42), "BO" + bestOf + " ›", bestOf == 3))
+        { bestOf = bestOf == 1 ? 3 : 1; SavePrefs(); }
         if (GhostBtn(new Rect(px + 24, 404, 170, 52), "‹ " + L("Quay lại", "Back")))
             screen = Scr.Menu;
-        if (OrangeBtn(new Rect(px + 214, 404, pw - 238, 52), L("BẮT ĐẦU", "START"),
+        if (OrangeBtn(new Rect(px + 324, 404, pw - 348, 52), L("BẮT ĐẦU", "START"),
                 St(stBtn, 26), "play"))
         {
             StartMatch();
@@ -1630,10 +1634,10 @@ public partial class Game
             y += row;
             ShadowText(new Rect(x, y, 170, 40), L("Ngôn ngữ", "Language"),
                 St(stMid, 17, align: TextAnchor.MiddleLeft), Color.white);
-            if (SmallCtrlBtn(new Rect(x + cw - 248, y + 1, 120, 38), "Tiếng Việt", !langEN, 14))
-            { langEN = false; SavePrefs(); }
-            if (SmallCtrlBtn(new Rect(x + cw - 120, y + 1, 120, 38), "English", langEN, 14))
-            { langEN = true; SavePrefs(); }
+            string[] lgs = { "Việt", "EN", "中文", "日本語" };
+            for (int g = 0; g < 4; g++)
+                if (SmallCtrlBtn(new Rect(x + cw - 248 + g * 62, y + 1, 58, 38), lgs[g], lang == g, 12))
+                    SetLang(g);
         }
         else
         {
@@ -1755,10 +1759,10 @@ public partial class Game
             y += row;
             Text(new Rect(x, y, 170, 38), L("Ngôn ngữ", "Language"),
                 St(stMid, 17, align: TextAnchor.MiddleLeft), Ink);
-            if (Chip(new Rect(x + cw - 248, y + 1, 120, 36), "Tiếng Việt", !langEN, St(stSmall, 14)))
-            { langEN = false; SavePrefs(); }
-            if (Chip(new Rect(x + cw - 120, y + 1, 120, 36), "English", langEN, St(stSmall, 14)))
-            { langEN = true; SavePrefs(); }
+            string[] lgs = { "Việt", "EN", "中文", "日本語" };
+            for (int g = 0; g < 4; g++)
+                if (Chip(new Rect(x + cw - 248 + g * 62, y + 1, 58, 36), lgs[g], lang == g, St(stSmall, 12)))
+                    SetLang(g);
         }
         else
         {
@@ -2049,7 +2053,7 @@ public partial class Game
         var cb = new Rect(px + 188, py + 15, 164, 78);
         GlassPill(cb, new Color(.03f, .12f, .26f, .88f), CyanBorder);
         ShadowText(new Rect(cb.x + 8, cb.y + 5, cb.width - 16, 20),
-            L("11 ĐIỂM · CÁCH 2", "TO 11 · WIN BY 2"), St(stSmall, 13), GoldSoft);
+            bestOf == 3 ? "BO3 · " + L("VÁN ", "SETS ") + setsMe + "–" + setsAi : L("11 ĐIỂM · CÁCH 2", "TO 11 · WIN BY 2"), St(stSmall, 13), GoldSoft);
         bool overheat = maxTouches > 0 && touches >= (Doubles ? 5 : 4);
         if (maxTouches == 0)
             ShadowText(new Rect(cb.x + 8, cb.y + 29, cb.width - 16, 22),
@@ -2088,7 +2092,7 @@ public partial class Game
         var ptSt = St(stTitle, 40, align: TextAnchor.MiddleCenter);
         ShadowText(new Rect(px + 28, 34, 110, 46), scoreMe.ToString("00"), ptSt, Color.white);
         ShadowText(new Rect(px + pw - 138, 34, 110, 46), scoreAi.ToString("00"), ptSt, Color.white);
-        Text(new Rect(px + 160, 16, 120, 24), L("11 ĐIỂM · CÁCH 2", "TO 11 · WIN BY 2"),
+        Text(new Rect(px + 160, 16, 120, 24), bestOf == 3 ? "BO3 · " + L("VÁN ", "SETS ") + setsMe + "–" + setsAi : L("11 ĐIỂM · CÁCH 2", "TO 11 · WIN BY 2"),
             St(stSmall, 14), Yellow);
         string dots = maxTouches == 0 ? "CHẠM ∞" : "CHẠM " +
             new string('●', Mathf.Min(touches, maxTouches)) + new string('○', Mathf.Max(0, maxTouches - touches));
@@ -2527,22 +2531,29 @@ public partial class Game
             DrawWinSide(uiW / 2 - 255, left, true);
             DrawWinSide(uiW / 2 + 255, right, false);
         }
-        ShadowText(new Rect(uiW / 2 - 300, 172, 600, 72), scoreMe + "  —  " + scoreAi,
+        // BO3 hiện tỉ số ván, BO1 hiện điểm
+        ShadowText(new Rect(uiW / 2 - 300, 172, 600, 72),
+            bestOf == 3 ? setsMe + "  —  " + setsAi : scoreMe + "  —  " + scoreAi,
             St(stTitle, 62), Color.white);
         var xpPill = new Rect(uiW / 2 - 150, 252, 300, 40);
         GlassPill(xpPill, GlassFill, CyanBorder);
         ShadowText(xpPill, "+" + (won ? 60 : 25) + " XP · Lv." + level, stMid, Yellow);
         bool rematchHit = v2
-            ? CtrlBtn(new Rect(uiW / 2 - 316, 330, 300, 64), L("ĐÁ LẠI", "REMATCH"),
+            ? CtrlBtn(new Rect(uiW / 2 - 316, 330, 300, 64), L("VỀ PHÒNG CHỜ", "TO LOBBY"),
                 "btn_primary", "btn_primary_pressed", 22)
-            : OrangeBtn(new Rect(uiW / 2 - 316, 330, 300, 64), L("ĐÁ LẠI", "REMATCH"), stBtn, "play");
-        if (rematchHit) StartMatch();
+            : OrangeBtn(new Rect(uiW / 2 - 316, 330, 300, 64), L("VỀ PHÒNG CHỜ", "TO LOBBY"), stBtn, "play");
+        if (rematchHit)
+        {
+            if (netStarted && !netHost) waitHostLobby = true;
+            BackToRoom();
+        }
         bool menuHit = v2
             ? CtrlBtn(new Rect(uiW / 2 + 16, 330, 300, 64), L("VỀ MENU", "MENU"),
                 "btn_secondary", "btn_secondary_pressed", 22)
             : BlueBtn(new Rect(uiW / 2 + 16, 330, 300, 64), L("VỀ MENU", "MENU"), stBtn, "home");
         if (menuHit)
         {
+            if (netStarted) LeaveOnline(); // về menu là rời phòng
             screen = Scr.Menu;
             foreach (var p in players) Destroy(p.root);
             players.Clear(); BuildShowcase();

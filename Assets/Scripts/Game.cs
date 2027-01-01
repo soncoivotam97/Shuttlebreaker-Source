@@ -143,6 +143,8 @@ public partial class Game : MonoBehaviour
     Player me;
     // match state
     public int scoreMe, scoreAi, touches, lastTouchTeam = -1, rallyHits;
+    public int bestOf = 1, setsMe, setsAi; // BO1 / BO3 và số ván đã thắng
+    int preSetsMe, preSetsAi; // số ván trước điểm đang diễn ra
     public string phase = "idle"; // serve, rally, point, over
     float phaseT; int serveTeam; bool serveWhistled; // chưa thổi còi thì chưa được giao/tâng
     Vector3 shuttlePos, shuttleVel; bool shuttleLive;
@@ -467,13 +469,14 @@ public partial class Game : MonoBehaviour
         selMap = Mathf.Clamp(PlayerPrefs.GetInt("map", 0), 0, World.Themes.Length - 1);
         selMode = Mathf.Min(PlayerPrefs.GetInt("mode", 0), 1); selDiff = PlayerPrefs.GetInt("diff", 1);
         maxTouches = PlayerPrefs.GetInt("touches", 5);
+        bestOf = PlayerPrefs.GetInt("bestOf", 1) == 3 ? 3 : 1;
         swipeMode = PlayerPrefs.GetInt("swipe", 1) == 1;
         showButtons = PlayerPrefs.GetInt("buttons", 1) == 1;
         soundOn = PlayerPrefs.GetInt("sound", 1) == 1;
         musicOn = PlayerPrefs.GetInt("music", 1) == 1;
         musicVol = PlayerPrefs.GetFloat("musicVol", .8f);
         sfxVol = PlayerPrefs.GetFloat("sfxVol", .9f);
-        langEN = PlayerPrefs.GetInt("lang", 0) == 1;
+        lang = PlayerPrefs.GetInt("lang", 0); langEN = lang != 0;
         replayOn = PlayerPrefs.GetInt("replay", 1) == 1;
         vibrateOn = PlayerPrefs.GetInt("vibrate", 1) == 1;
         quality = PlayerPrefs.GetInt("quality", 1);
@@ -501,13 +504,14 @@ public partial class Game : MonoBehaviour
         PlayerPrefs.SetInt("shuttle", selShuttle); PlayerPrefs.SetInt("map", selMap);
         PlayerPrefs.SetInt("mode", selMode); PlayerPrefs.SetInt("diff", selDiff);
         PlayerPrefs.SetInt("touches", maxTouches);
+        PlayerPrefs.SetInt("bestOf", bestOf);
         PlayerPrefs.SetInt("swipe", swipeMode ? 1 : 0);
         PlayerPrefs.SetInt("buttons", showButtons ? 1 : 0);
         PlayerPrefs.SetInt("sound", soundOn ? 1 : 0);
         PlayerPrefs.SetInt("music", musicOn ? 1 : 0);
         PlayerPrefs.SetFloat("musicVol", musicVol);
         PlayerPrefs.SetFloat("sfxVol", sfxVol);
-        PlayerPrefs.SetInt("lang", langEN ? 1 : 0);
+        PlayerPrefs.SetInt("lang", lang);
         PlayerPrefs.SetInt("replay", replayOn ? 1 : 0);
         PlayerPrefs.SetInt("vibrate", vibrateOn ? 1 : 0);
         PlayerPrefs.SetInt("quality", quality);
@@ -767,7 +771,7 @@ public partial class Game : MonoBehaviour
             me.home = new Vector3(.7f, 0, 3.1f); me.pos = me.home;
         }
         }
-        scoreMe = 0; scoreAi = 0; stamina = 1; energy = .5f; hype = 0; botHype = 0;
+        scoreMe = 0; scoreAi = 0; setsMe = setsAi = preSetsMe = preSetsAi = 0; stamina = 1; energy = .5f; hype = 0; botHype = 0;
         shuttleSquash = Vector3.one;
         combo = 0; comboT = 0; heroCd = 0; heroBuffT = 0; dashT = 0;
         wind = new Vector2(HotStore.WindBase[selMap] * hotWindScale, 0); windTargetX = wind.x; windTargetZ = 0; windT = 6;
@@ -804,6 +808,19 @@ public partial class Game : MonoBehaviour
         c.y = Mathf.Max(c.y, .15f);
         return c;
     }
+    // Hết một ván: đủ số ván thì kết thúc trận, chưa đủ thì sang ván mới
+    void FinishSet(bool won)
+    {
+        // gán từ số ván trước điểm này (không cộng dồn) để khách online không đếm 2 lần
+        int w = (won ? preSetsMe : preSetsAi) + 1;
+        if (won) setsMe = w; else setsAi = w;
+        if (w > bestOf / 2) { EndMatch(won); return; }
+        Toast(L("Tỉ số ván ", "Sets ") + setsMe + " — " + setsAi);
+        // khách online giữ điểm, chờ chủ phòng gửi 0-0
+        if (!(netStarted && !netHost)) { scoreMe = 0; scoreAi = 0; serveTeam = won ? 1 : 0; }
+        SetupServe();
+        Whistle(2, false, true);
+    }
     void EndMatch(bool won)
     {
         phase = "over"; screen = Scr.Win; LockPointState(); shuttleVel = Vector3.zero;
@@ -832,6 +849,7 @@ public partial class Game : MonoBehaviour
     {
         if (phase == "point" || phase == "over") return;
         if (TutActive) return; // đang tập: không tính điểm
+        preSetsMe = setsMe; preSetsAi = setsAi;
         if (team == 0) scoreMe++; else scoreAi++;
         if (vibrateOn) Handheld.Vibrate(); // rung ngắn khi có điểm
         phase = "point"; phaseT = 999f;
@@ -1757,7 +1775,7 @@ public partial class Game : MonoBehaviour
 		int top = Mathf.Max(scoreMe, scoreAi);
 		if (top >= 15 || (top >= 11 && Mathf.Abs(scoreMe - scoreAi) >= 2))
 		{
-			EndMatch(scoreMe > scoreAi);
+			FinishSet(scoreMe > scoreAi);
 		}
 		else
 		{
@@ -2761,5 +2779,5 @@ public partial class Game : MonoBehaviour
         Application.Quit();
 #endif
     }
-    public string L(string vi, string en) { return langEN ? en : vi; }
+    public string L(string vi, string en) { return lang >= 2 ? Tr(en) : langEN ? en : vi; }
 }

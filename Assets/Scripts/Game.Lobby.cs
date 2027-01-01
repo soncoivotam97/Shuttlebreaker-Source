@@ -642,7 +642,7 @@ public partial class Game
     void DrawOnline()
     {
         UpdateMenuBg(); // nền ngẫu nhiên dùng chung với menu, đổi đồng bộ
-        var startTex = MenuTex(langEN ? "btn_start" : "btn_batdau");
+        var startTex = LangTex("btn_start", "btn_batdau");
         var panelMode = MenuTex("panel_mode_notext");
         if (menuBgCur == null || startTex == null || panelMode == null) { DrawOnlineOld(); return; }
         int max = MaxSeats;
@@ -839,8 +839,9 @@ public partial class Game
         var half = (pw - 40) / 2f;
         ShadowText(new Rect(px + 16, y, half, 18), L("CẦU ĐANG CHỌN", "SHUTTLE"),
             St(stSmall, 11), Yellow);
-        ShadowText(new Rect(px + 24 + half, y, half, 18), L("SỐ CHẠM", "TOUCHES"),
-            St(stSmall, 11), Yellow);
+        ShadowText(new Rect(px + 20 + half, y, 66, 18), L("SỐ CHẠM", "TOUCHES"),
+            St(stSmall, 10), Yellow);
+        ShadowText(new Rect(px + pw - 54, y, 42, 18), L("VÁN", "SETS"), St(stSmall, 10), Yellow);
         // chip sel=true (nền cam nhạt, viền trắng, dấu ✓): trạng thái
         // đang chọn nổi rõ giữa panel tối; bấm để đổi mẫu cầu kế tiếp,
         // icon cầu đá bên trái tự đổi màu theo mẫu đang chọn (khách cũng
@@ -853,8 +854,10 @@ public partial class Game
             Toast(L("Cầu: ", "Shuttle: ") + ShuttleDisplayName());
         }
         DrawShuttleIcon(shuttleChip);
-        if (BlueBtn(new Rect(px + 24 + half, y + 18, half, 34),
-                L("Chạm ", "Touches ") + (maxTouches == 0 ? "∞" : maxTouches.ToString()) + " ›", St(stBtn, 14)) && netHost)
+        if (BlueBtn(new Rect(px + pw - 54, y + 18, 44, 34), "BO" + bestOf, St(stBtn, 12)) && netHost)
+        { bestOf = bestOf == 1 ? 3 : 1; SavePrefs(); netHelloT = 0f; }
+        if (BlueBtn(new Rect(px + 20 + half, y + 18, 66, 34),
+                L("Chạm ", "Hits ") + (maxTouches == 0 ? "∞" : maxTouches.ToString()), St(stBtn, 11)) && netHost)
         { maxTouches = maxTouches == 3 ? 5 : maxTouches == 5 || maxTouches == 6 ? 0 : 3; SavePrefs(); netHelloT = 0f; }
         if (!netHost)
             ShadowText(new Rect(px + 10, y + 53, pw - 20, 18),
