@@ -127,10 +127,8 @@ public partial class Game
             return false;
         }
         float pw = 620, px = uiW / 2 - pw / 2;
-        GUI.color = new Color(.01f, .04f, .10f, .45f);
-        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
-        GUI.color = Color.white;
-        GlassPanel(new Rect(px, 40, pw, UH - 60));
+        DrawPanelBackdrop(true); // bạn bè mở từ menu: nền background menu
+        MenuV2Panel(new Rect(px, 40, pw, UH - 60), "friends");
         if (MenuV2Btn(new Rect(px + 20, UH - 80, 150, 46), "‹ Đóng", false, 16)) friendsOpen = false;
         if (!ready)
         {

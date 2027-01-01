@@ -1,107 +1,248 @@
 using UnityEngine;
 
-// Hiệu ứng kiểu anime cho cú đá mạnh: chớp va chạm, vạch tốc độ, chữ manga, vệt cầu.
+// Hiệu ứng bay của quả cầu theo từng kiểu chạm. Không dùng chữ, cut-in,
+// chớp màn hình hay vạch tốc độ manga: chỉ vệt sáng + hạt quanh quả cầu.
 public partial class Game
 {
-    const float AnimeDur = .5f;
-    float animeStart = -9f; Vector3 animePos; string animeWord = ""; Color animeCol; bool animeBig;
-    Texture2D animeSpike;
+    string flightFxKind = "";
+    int flightFxHero = -1;
+    float flightFxPower, flightFxT, flightFxEmit;
+    bool flightFxPerfect;
+    int flightFxSerial; // đồng bộ hiệu ứng bay cho khách online qua snapshot
 
-    void AnimeHit(Vector3 pos, float power, string kind, bool perfect)
+    // Màu chính/phụ riêng cho từng kiểu đá; ultimate ghi đè theo hero.
+    void FlightColors(out Color main, out Color accent)
     {
-        bool skill = kind == "fire" || kind == "jump" || kind == "spin";
-        bool strong = (kind == "kick" || kind == "serve" || kind == "heel") && power > .75f;
-        if (!perfect && !skill && !strong) return;
-        animeStart = Time.unscaledTime; animePos = pos; animeBig = perfect || skill;
-        animeWord = perfect ? "ĐỈNH!!" : kind == "fire" ? "BÙNG!!" : kind == "spin" ? "XOÁY!!" :
-            kind == "jump" ? "VÚT!!" : "BỐP!";
-        animeCol = kind == "fire" ? new Color(1f, .35f, .08f) : kind == "spin" ? new Color(.2f, .85f, 1f) :
-            perfect ? new Color(1f, .85f, .15f) : new Color(1f, .3f, .55f);
-        if (shuttleTrail != null)
+        if (flightFxHero >= 0)
         {
-            shuttleTrail.startWidth = animeBig ? .42f : .28f;
-            shuttleTrail.startColor = animeCol;
-            shuttleTrail.endColor = new Color(animeCol.r, animeCol.g, animeCol.b, 0f);
-        }
-    }
-
-    // tam giác nhọn: gốc bên phải dày, đầu bên trái nhọn
-    Texture2D Spike()
-    {
-        if (animeSpike != null) return animeSpike;
-        animeSpike = new Texture2D(64, 16, TextureFormat.RGBA32, false);
-        for (int x = 0; x < 64; x++)
-            for (int y = 0; y < 16; y++)
-                animeSpike.SetPixel(x, y, new Color(1, 1, 1,
-                    Mathf.Clamp01(x / 63f * 8f - Mathf.Abs(y - 7.5f) + .5f)));
-        animeSpike.wrapMode = TextureWrapMode.Clamp;
-        animeSpike.Apply();
-        return animeSpike;
-    }
-
-    void DrawAnimeFx()
-    {
-        float t = (Time.unscaledTime - animeStart) / AnimeDur;
-        if (t >= 1f)
-        {
-            if (animeStart > 0f && shuttleTrail != null)
+            switch (flightFxHero)
             {
-                shuttleTrail.startWidth = .14f;
-                shuttleTrail.startColor = new Color(1f, .85f, .35f, .85f);
-                shuttleTrail.endColor = new Color(1f, .45f, .15f, 0f);
-                animeStart = -9f;
+                case 0: // Bé Tia Chớp — Gió Lốc: cyan điện + trắng
+                    main = new Color(.15f, .85f, 1f); accent = Color.white; return;
+                case 1: // Bé Mít — Móc Lửa: hồng + cam vàng
+                    main = new Color(1f, .28f, .55f); accent = new Color(1f, .62f, .10f); return;
+                case 2: // Cậu Út — Cháy Lưới: đỏ lửa + vàng
+                    main = new Color(1f, .16f, .04f); accent = new Color(1f, .72f, .08f); return;
+                default: // Chị Đại — Cứu Thần Tốc: ngọc + xanh lá sáng
+                    main = new Color(.10f, .95f, .72f); accent = new Color(.55f, 1f, .45f); return;
             }
+        }
+        switch (flightFxKind)
+        {
+            case "juggle": case "servejuggle": // tâng: xanh lá mềm
+                main = new Color(.35f, 1f, .55f); accent = new Color(.75f, 1f, .85f); break;
+            case "receive": case "chest": // đỡ: trắng ngọc nhẹ
+                main = new Color(.55f, 1f, .90f); accent = Color.white; break;
+            case "rescue": case "block": // cứu/chắn: ngọc đậm
+                main = new Color(.05f, .90f, .70f); accent = new Color(.65f, 1f, .85f); break;
+            case "spin": // xoáy: cyan
+                main = new Color(.10f, .80f, 1f); accent = new Color(.75f, .95f, 1f); break;
+            case "fire": // móc trên không: cam lửa
+                main = new Color(1f, .42f, .06f); accent = new Color(1f, .82f, .18f); break;
+            case "slam": // đập sàn: đỏ đậm + trắng nóng
+                main = new Color(1f, .10f, .05f); accent = new Color(1f, .55f, .12f); break;
+            case "serve": // giao cầu: vàng sáng
+                main = new Color(1f, .82f, .22f); accent = Color.white; break;
+            default: // đá thường / gót / chuyền: vàng ấm
+                main = new Color(1f, .72f, .18f); accent = new Color(1f, .92f, .55f); break;
+        }
+        if (flightFxPerfect) accent = Color.white;
+    }
+
+    bool FlightSoft => flightFxKind == "juggle" || flightFxKind == "servejuggle" ||
+                       flightFxKind == "receive" || flightFxKind == "chest";
+
+    // Gọi đúng lúc chân chạm cầu (FireKick / chắn lưới). hero >= 0 là ultimate.
+    void StartFlightFx(Player p, Vector3 pos, float power, string kind, bool perfect, int hero = -1)
+    {
+        // Cứu cầu: đỡ/phản công ngay sau dash cứu hoặc trong vòng cứu của Chị Đại.
+        if (p == me && (kind == "receive" || kind == "chest" || kind == "kick") &&
+            (rescuePrimeT > 0f || rescueRingT > 0f) && hero < 0 && heroBuffT <= 0f)
+            kind = "rescue";
+        // Ultimate của người chơi: mọi cú chạm trong thời gian buff mang màu hero.
+        if (hero < 0 && p == me && heroBuffT > 0f) hero = HeroTypeOf(selChar);
+        // Móc/đập PERFECT của đúng hero (kể cả khách online) là ultimate của họ.
+        if (hero < 0 && p != null && perfect &&
+            ((kind == "fire" && HeroTypeOf(p.charIdx) == 1) ||
+             (kind == "slam" && HeroTypeOf(p.charIdx) == 2)))
+            hero = HeroTypeOf(p.charIdx);
+        flightFxSerial++;
+
+        flightFxKind = kind;
+        flightFxHero = hero;
+        flightFxPower = Mathf.Clamp01(power);
+        flightFxPerfect = perfect;
+        flightFxT = 0f;
+        flightFxEmit = 0f;
+        if (shuttleTrail != null) shuttleTrail.Clear();
+
+        FlightColors(out Color main, out Color accent);
+        int burst = hero >= 0 ? 52 :
+            kind == "slam" ? 46 : kind == "fire" ? 40 : kind == "spin" ? 30 :
+            kind == "rescue" || kind == "block" ? 30 : FlightSoft ? 12 : 20;
+        if (perfect) burst += 22;
+        Burst(pos, main, burst, kind == "slam" || kind == "fire" || hero >= 0 ? 4.6f : 2.8f);
+        if (kind == "slam" || kind == "fire" || kind == "rescue" || kind == "block" || hero >= 0)
+            Shockwave(pos, accent, hero >= 0 ? 1.7f : kind == "slam" ? 1.55f : 1.15f);
+        if (kind == "slam" || hero >= 0) camShake = Mathf.Max(camShake, .16f + .12f * flightFxPower);
+        else if (kind == "fire") camShake = Mathf.Max(camShake, .12f);
+    }
+
+    void ClearFlightFx()
+    {
+        flightFxKind = "";
+        flightFxHero = -1;
+        flightFxPerfect = false;
+        flightFxEmit = 0f;
+        if (shuttleTrail != null) shuttleTrail.emitting = false;
+    }
+
+    // Vệt sáng: độ dài/rộng/màu theo kiểu đá + tốc độ thật của cầu.
+    void ApplyFlightTrail(float spd)
+    {
+        if (shuttleTrail == null) return;
+        if (flightFxKind == "")
+        {
+            shuttleTrail.emitting = shuttleLive && spd > 3f;
+            shuttleTrail.time = Mathf.Clamp(.24f + spd * .02f, .24f, .5f);
+            shuttleTrail.startWidth = Mathf.Clamp(.03f + spd * .007f, .03f, .11f);
+            shuttleTrail.startColor = new Color(1f, .85f, .35f, .8f);
+            shuttleTrail.endColor = new Color(1f, .45f, .15f, 0f);
             return;
         }
-        if (t < 0f || paused || cam == null || Event.current.type != EventType.Repaint) return;
-        Vector3 sp = cam.WorldToScreenPoint(animePos);
-        if (sp.z <= 0f) return;
-        float scale = Screen.height / UH;
-        var c = new Vector2(sp.x / scale, UH - sp.y / scale);
-        var m = GUI.matrix; var old = GUI.color;
-        float fade = 1f - t;
-
-        if (animeBig && t < .12f)   // chớp trắng
+        FlightColors(out Color main, out Color accent);
+        float width, time, minSpd;
+        if (flightFxHero >= 0) { width = .30f; time = .62f; minSpd = 1.2f; }
+        else switch (flightFxKind)
         {
-            GUI.color = new Color(1f, 1f, 1f, .55f * (1f - t / .12f));
-            GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
+            case "juggle": case "servejuggle": width = .10f; time = .34f; minSpd = .7f; break;
+            case "receive": case "chest": width = .12f; time = .36f; minSpd = .8f; break;
+            case "rescue": case "block": width = .20f; time = .48f; minSpd = 1.0f; break;
+            case "spin": width = .18f; time = .55f; minSpd = 1.4f; break;
+            case "fire": width = .30f; time = .58f; minSpd = 1.6f; break;
+            case "slam": width = .38f; time = .50f; minSpd = 1.6f; break;
+            case "serve": width = .16f; time = .46f; minSpd = 1.4f; break;
+            default: width = .14f + .10f * flightFxPower; time = .42f; minSpd = 1.6f; break;
         }
+        if (flightFxPerfect) { width *= 1.25f; time *= 1.15f; }
+        shuttleTrail.emitting = spd > minSpd && (shuttleLive || flightFxKind == "servejuggle");
+        shuttleTrail.time = time * Mathf.Clamp(.75f + spd * .035f, .75f, 1.25f);
+        shuttleTrail.startWidth = width * Mathf.Clamp(.7f + spd * .045f, .7f, 1.3f);
+        shuttleTrail.endWidth = 0f;
+        main.a = FlightSoft ? .72f : .94f;
+        accent.a = 0f;
+        shuttleTrail.startColor = main;
+        shuttleTrail.endColor = accent;
+    }
 
-        // vạch tốc độ hội tụ từ rìa màn hình, nhấp nháy theo từng khung như hoạt hình
-        var center = new Vector2(uiW / 2f, UH / 2f);
-        float outer = center.magnitude + 20f;
-        int n = animeBig ? 44 : 24, frame = (int)(Time.unscaledTime * 24f);
-        for (int i = 0; i < n; i++)
+    // Hạt bay theo quả cầu, mỗi kiểu một chuyển động riêng.
+    void UpdateFlightFx(float dt)
+    {
+        if (flightFxKind == "" || dt <= 0f) return;
+        flightFxT += dt;
+        float spd = shuttleVel.magnitude;
+        bool flying = spd > .55f && shuttlePos.y > .14f;
+        if (!flying)
         {
-            float h = Mathf.Repeat(Mathf.Sin((i * 13 + frame * 7) * 12.9898f) * 43758.55f, 1f);
-            float len = 70f + h * 190f, th = 4f + h * 10f;
-            GUI.matrix = m * Matrix4x4.TRS(center, Quaternion.Euler(0, 0, (i + h * .8f) * 360f / n), Vector3.one);
-            GUI.color = new Color(1f, 1f, 1f, .85f * fade);
-            GUI.DrawTexture(new Rect(outer - len, -th / 2f, len, th), Spike());
+            // Chạm đất: đập sàn/móc/ultimate nổ hạt + sóng tại điểm rơi.
+            if (shuttlePos.y <= .22f && flightFxT > .18f &&
+                (flightFxKind == "slam" || flightFxKind == "fire" || flightFxHero >= 0))
+            {
+                FlightColors(out Color main, out Color accent);
+                var ground = new Vector3(shuttlePos.x, .10f, shuttlePos.z);
+                Burst(ground, main, flightFxHero >= 0 ? 64 : 48, 3.6f);
+                Shockwave(ground, accent, flightFxHero >= 0 ? 2.5f : 2.1f);
+                camShake = Mathf.Max(camShake, .18f);
+            }
+            // Đỉnh quỹ đạo tâng cầu gần như đứng yên nhưng vẫn đang bay: chỉ tắt
+            // khi cầu chạm đất hoặc hiệu ứng đã quá lâu.
+            if ((shuttlePos.y <= .22f && flightFxT > .25f) || flightFxT > 2.4f) ClearFlightFx();
+            return;
         }
+        if (auraPs == null) BuildAura();
+        FlightColors(out Color col, out Color acc);
+        Vector3 fwd = shuttleVel / spd;
+        Vector3 side = Vector3.Cross(Vector3.up, fwd);
+        if (side.sqrMagnitude < .01f) side = Vector3.right; else side.Normalize();
+        Vector3 up2 = Vector3.Cross(fwd, side).normalized;
 
-        // tia va chạm toả ra từ điểm chạm
-        float r = Mathf.Lerp(18f, 110f, Mathf.Sqrt(t));
-        for (int i = 0; i < 12; i++)
+        float rate;
+        if (flightFxHero >= 0) rate = 120f;
+        else switch (flightFxKind)
         {
-            GUI.matrix = m * Matrix4x4.TRS(c, Quaternion.Euler(0, 0, i * 30f + 8f), Vector3.one);
-            GUI.color = new Color(animeCol.r, animeCol.g, animeCol.b, fade);
-            float len = (i % 2 == 0 ? 56f : 32f) * fade;
-            GUI.DrawTexture(new Rect(r, -5f, len, 10f), Spike());
+            case "juggle": case "servejuggle": rate = 24f + 42f * flightFxPower; break;
+            case "receive": case "chest": rate = 34f; break;
+            case "rescue": case "block": rate = 72f; break;
+            case "spin": rate = 100f; break;
+            case "fire": rate = 118f; break;
+            case "slam": rate = 138f; break;
+            case "serve": rate = 52f; break;
+            default: rate = 34f + 66f * flightFxPower; break;
         }
+        if (flightFxPerfect) rate *= 1.45f;
+        flightFxEmit += dt * rate;
 
-        // chữ manga: phóng to bật ra, viền đen, hơi nghiêng
-        float pop = t < .2f ? Mathf.Lerp(1.8f, 1f, t / .2f) : 1f;
-        var wp = new Vector2(Mathf.Clamp(c.x + 110f, 130f, uiW - 130f), Mathf.Clamp(c.y - 80f, 90f, UH - 90f));
-        GUI.matrix = m * Matrix4x4.TRS(wp, Quaternion.Euler(0, 0, -12f), Vector3.one * pop);
-        GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp01(fade * 2.5f));
-        var st = new GUIStyle(stLogo) { fontSize = animeBig ? 54 : 40 };
-        var box = new Rect(-150f, -40f, 300f, 80f);
-        for (int dx = -1; dx <= 1; dx++)
-            for (int dy = -1; dy <= 1; dy++)
-                if (dx != 0 || dy != 0)
-                    Text(new Rect(box.x + dx * 3, box.y + dy * 3, box.width, box.height), animeWord, st, Color.black);
-        Text(box, animeWord, st, animeCol);
-        GUI.matrix = m; GUI.color = old;
+        for (; flightFxEmit >= 1f; flightFxEmit--)
+        {
+            float ph = flightFxT * 26f + flightFxEmit * 2.4f;
+            Vector3 off, vel;
+            float size, life;
+            Color c = (flightFxEmit % 3f < 1f) ? acc : col;
+
+            if (flightFxHero == 0)
+            {   // Gió Lốc: tia cyan giật ngang như điện/gió cắt
+                float zig = Mathf.Sin(ph * 3.1f) > 0 ? 1f : -1f;
+                off = side * zig * Random.Range(.10f, .24f) + up2 * Random.Range(-.08f, .08f);
+                vel = -fwd * 2.4f + side * zig * 1.5f;
+                size = Random.Range(.07f, .15f); life = .26f;
+            }
+            else if (flightFxHero == 1 || flightFxKind == "fire")
+            {   // Móc lửa: lửa hồng/cam bốc lên sau cầu
+                off = -fwd * Random.Range(.04f, .16f) + Random.insideUnitSphere * .07f;
+                vel = -fwd * 1.1f + Vector3.up * Random.Range(.7f, 1.6f) + Random.insideUnitSphere * .35f;
+                size = Random.Range(.11f, .23f); life = .34f;
+            }
+            else if (flightFxHero == 2 || flightFxKind == "slam")
+            {   // Đập sàn/Cháy Lưới: than lửa đỏ rơi xuống
+                off = -fwd * Random.Range(.02f, .14f) + Random.insideUnitSphere * .09f;
+                vel = -fwd * 1.5f + Vector3.down * Random.Range(.8f, 2.0f) + Random.insideUnitSphere * .45f;
+                size = Random.Range(.10f, .24f); life = .38f;
+            }
+            else if (flightFxHero == 3 || flightFxKind == "rescue" || flightFxKind == "block")
+            {   // Cứu cầu: vòng ngọc xoay quanh cầu
+                off = (side * Mathf.Cos(ph) + up2 * Mathf.Sin(ph)) * .24f;
+                vel = (side * -Mathf.Sin(ph) + up2 * Mathf.Cos(ph)) * 1.15f - fwd * .35f;
+                size = Random.Range(.08f, .16f); life = .40f;
+            }
+            else switch (flightFxKind)
+            {
+                case "juggle": case "servejuggle":
+                    // Tâng: hạt xanh mềm nổi lên quanh đế cầu, cao theo lực giữ
+                    off = new Vector3(Random.Range(-.13f, .13f), -.08f, Random.Range(-.13f, .13f));
+                    vel = Vector3.up * Random.Range(.35f, .75f + flightFxPower) + Random.insideUnitSphere * .12f;
+                    size = Random.Range(.05f, .11f); life = .48f;
+                    break;
+                case "receive": case "chest":
+                    // Đỡ: quầng trắng ngọc tản nhẹ
+                    off = Random.insideUnitSphere * .14f;
+                    vel = Random.insideUnitSphere * .35f + Vector3.up * .35f;
+                    size = Random.Range(.06f, .12f); life = .42f;
+                    break;
+                case "spin":
+                    // Xoáy: hạt chạy vòng xoắn quanh trục bay
+                    off = (side * Mathf.Cos(ph * 1.35f) + up2 * Mathf.Sin(ph * 1.35f)) * .23f;
+                    vel = (side * -Mathf.Sin(ph * 1.35f) + up2 * Mathf.Cos(ph * 1.35f)) * 1.7f - fwd * .8f;
+                    size = Random.Range(.07f, .14f); life = .32f;
+                    break;
+                default:
+                    // Đá thường/giao cầu: vệt vàng + tia nhỏ ngược hướng bay
+                    off = -fwd * Random.Range(.03f, .12f) + Random.insideUnitSphere * .055f;
+                    vel = -fwd * Random.Range(.8f, 1.8f) + Random.insideUnitSphere * .28f;
+                    size = Random.Range(.055f, .12f); life = .28f;
+                    break;
+            }
+            if (flightFxPerfect && Random.value < .35f) c = Color.white;
+            Spark(shuttlePos + off, vel, c, size, life);
+        }
     }
 }

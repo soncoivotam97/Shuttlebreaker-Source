@@ -39,7 +39,7 @@ public partial class Game
             return savedId;
         }
     }
-    int mySeat; float hostSeen; bool touched;
+    int mySeat; float hostSeen; bool touched; int lastNetFlightSerial;
     // Ping hiển thị: cập nhật 1 lần/giây. Khách cộng thêm ping của chủ phòng
     // (chủ phòng gửi kèm cuối gói L/S) để ra độ trễ khứ hồi khách <-> chủ phòng.
     int netPingMs = -1, hostPingMs = -1; float pingT;
@@ -59,6 +59,8 @@ public partial class Game
     }
     void GuestTouch(string kind)
     {
+        // Khách online tự bật hiệu ứng bay ngay, không chờ snapshot chủ phòng.
+        StartFlightFx(me, shuttlePos, .68f, kind, pendPerfect);
         bool soft = kind == "juggle" || kind == "receive" || kind == "chest";
         if (!soft) stamina = Mathf.Max(0, stamina - (kind == "fire" || kind == "jump" ? .13f : kind == "spin" ? .08f : .04f));
         AddHype(kind == "juggle" ? 3 : 7, false);
@@ -214,7 +216,8 @@ public partial class Game
         foreach (var p in players) pos.Add(string.Join(",", F(p.pos.x), F(p.pos.z), F(p.jumpY), p.clip, F(p.clipT), p.isAI ? "1" : "0"));
         Net.Send(string.Join("|", "S", F(shuttlePos.x), F(shuttlePos.y), F(shuttlePos.z),
             F(shuttleVel.x), F(shuttleVel.y), F(shuttleVel.z), scoreMe.ToString(), scoreAi.ToString(),
-            phase, serveTeam.ToString(), shuttleLive ? "1" : "0", string.Join(";", pos), touches.ToString(), lastTouchTeam.ToString(), netPingMs.ToString(), setsMe.ToString(), setsAi.ToString()));
+            phase, serveTeam.ToString(), shuttleLive ? "1" : "0", string.Join(";", pos), touches.ToString(), lastTouchTeam.ToString(), netPingMs.ToString(), setsMe.ToString(), setsAi.ToString(),
+            flightFxKind, flightFxHero.ToString(), F(flightFxPower), flightFxPerfect ? "1" : "0", flightFxSerial.ToString()));
     }
 
     void OnNet(string[] a)
@@ -265,6 +268,8 @@ public partial class Game
                 var target = new Vector3(m * P(a[3]), .05f, m * P(a[4]));
                 float power = P(a[5]);
                 bool perfect = a.Length > 6 && a[6] == "1";
+                string fxKind = a.Length > 7 ? a[7] : "";
+                int fxHero = -1; if (a.Length > 8) int.TryParse(a[8], out fxHero);
                 if (kind == "block")
                 {
                     // khách chắn lưới: chủ phòng kiểm tra rồi mới đổi hướng cầu
@@ -273,18 +278,19 @@ public partial class Game
                         PlayClip(p, "block"); p.jumpV = 3.2f;
                         shuttleVel = new Vector3(shuttleVel.x * .25f, 1.5f, p.team == 0 ? -2.8f : 2.8f);
                         lastTouchTeam = p.team; touches = 1; KickSound(false, .85f);
+                        StartFlightFx(p, shuttlePos, .85f, "block", false, fxHero);
                     }
                 }
                 else if (phase == "serve")
                 {
-                    if (serveTeam == p.team && p == Server(p.team)) DoKick(p, target, Mathf.Max(power, .45f), "serve");
+                    if (serveTeam == p.team && p == Server(p.team)) DoKick(p, target, Mathf.Max(power, .45f), "serve", fxHero, fxKind);
                 }
                 else if (CanPlayerTouch(p, kind))
                 {
                     bool soft = kind == "juggle" || kind == "receive" || kind == "chest";
-                    if (kind == "jump" || kind == "fire") p.jumpV = 4.2f;
+                    if (kind == "jump" || kind == "fire" || kind == "slam") p.jumpV = 4.2f;
                     pendPerfect = perfect;
-                    DoKick(p, soft ? FootPoint(p) : target, soft ? .38f : power, kind);
+                    DoKick(p, soft ? FootPoint(p) : target, soft ? .38f : power, kind, fxHero, fxKind);
                 }
             }
             return;
@@ -397,6 +403,29 @@ public partial class Game
                 }
                 float ct = P(f[4]);
                 if (f[3] != "" && (players[i].clip != f[3] || ct < players[i].clipT - .2f)) PlayClip(players[i], f[3]);
+            }
+            // Hiệu ứng bay quả cầu từ chủ phòng (trường phụ, bản cũ không gửi):
+            // serial đổi = có cú chạm mới, bật đúng vệt/hạt của kiểu đá đó.
+            if (a.Length > 22 && int.TryParse(a[22], out int fxSerial) && fxSerial != lastNetFlightSerial)
+            {
+                lastNetFlightSerial = fxSerial;
+                string fxKind = a[18];
+                if (fxKind != "" && phase != "point" && phase != "over")
+                {
+                    Player toucher = null; float best = 1e9f;
+                    foreach (var pl in players)
+                    {
+                        if (lastTouchTeam >= 0 && pl.team != lastTouchTeam) continue;
+                        float d = Vector3.Distance(pl.pos, snap.shuttle);
+                        if (d < best) { best = d; toucher = pl; }
+                    }
+                    // Cú chạm của chính mình đã bật hiệu ứng local lúc bấm nút.
+                    if (!(toucher == me && flightFxKind != "" && flightFxT < .45f))
+                    {
+                        int fxHero = -1; int.TryParse(a[19], out fxHero);
+                        StartFlightFx(toucher, snap.shuttle, P(a[20]), fxKind, a[21] == "1", fxHero);
+                    }
+                }
             }
             snapBuf.Add(snap);
             while (snapBuf.Count > 16) snapBuf.RemoveAt(0);

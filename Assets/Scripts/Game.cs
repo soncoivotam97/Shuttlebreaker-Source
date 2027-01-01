@@ -72,10 +72,10 @@ public partial class Game : MonoBehaviour
     public float camHeight = .5f, camDist = .5f; // slider tinh chỉnh 0..1
     public float btnScale = .5f, btnOffX = .5f, btnOffY = .5f; // chỉnh cụm nút trong Cài đặt
     public float btnAlpha = 1f; // độ đậm nút 0.25..1 (slider Độ trong suốt)
-    // chỉnh RIÊNG từng nút (thứ tự BtnLayout: kick,juggle,spin,jump,fire,rescue,hero):
+    // chỉnh RIÊNG từng nút (thứ tự BtnLayout: kick,juggle,spin,rescue,hero):
     // lệch vị trí theo đơn vị UI + cỡ riêng 0..1 (.5 = 100%)
-    public float[] btnPerX = new float[7], btnPerY = new float[7];
-    public float[] btnPerSz = { .5f, .5f, .5f, .5f, .5f, .5f, .5f };
+    public float[] btnPerX = new float[5], btnPerY = new float[5];
+    public float[] btnPerSz = { .5f, .5f, .5f, .5f, .5f };
     public static readonly string[] CamViewNames = { "Cao toàn sân", "Gần thấp", "Trên cao", "Chéo sân" };
     public static readonly string[] CamViewNamesEn = { "High full court", "Low close", "Top down", "Diagonal" };
     public string playerName; public int level, xp, wins, matches;
@@ -158,13 +158,17 @@ public partial class Game : MonoBehaviour
     float lastLeftTapT = -9; bool pendPerfect; public bool aimAssistOn;
     public string lastReceiveKind = "";
     float[] skillCd = new float[4];
+    // combo 5 nút + ultimate
+    string comboKind = ""; float comboWindow, spinPrimeT, rescuePrimeT, curveNextT;
+    float fireZoneT, rescueRingT; Vector3 fireZonePos;
+    readonly Vector3[] ghostPos = new Vector3[10]; readonly float[] ghostT = new float[10]; int ghostNext; float ghostEmit;
     // bot học thói quen người chơi: 6 vùng hay đá tới (trái/giữa/phải x ngắn/sâu)
     float[] zonePref = new float[6]; int myShotsSeen;
     float botCoyoteT; int lastBlockRally = -1;
     Vector3 lastBotTarget; bool hasLastBotTarget;
     bool paused; float vsT;
     // pending kick (shuttle falls to foot first)
-    Player pendPlayer; Vector3 pendTarget; float pendPower, pendT; string pendKind;
+    Player pendPlayer; Vector3 pendTarget; float pendPower, pendT; string pendKind; int pendHero = -1; string pendFxKind = "";
     float juggleBufferT; // tap sớm: chờ cầu rơi tới chân rồi tự tâng
     // aim swipe
     public bool aiming; public Vector2 aimStart, aimCur; public Vector3 aimTarget; public float aimPower;
@@ -488,7 +492,7 @@ public partial class Game : MonoBehaviour
         btnOffX = Mathf.Clamp01(PlayerPrefs.GetFloat("btnOffX", .5f));
         btnOffY = Mathf.Clamp01(PlayerPrefs.GetFloat("btnOffY", .5f));
         btnAlpha = Mathf.Clamp(PlayerPrefs.GetFloat("btnAlpha", 1f), .25f, 1f);
-        for (int i = 0; i < 7; i++)
+        for (int i = 0; i < 5; i++)
         {
             btnPerX[i] = Mathf.Clamp(PlayerPrefs.GetFloat("btnPerX" + i, 0f), -340f, 340f);
             btnPerY[i] = Mathf.Clamp(PlayerPrefs.GetFloat("btnPerY" + i, 0f), -300f, 300f);
@@ -523,7 +527,7 @@ public partial class Game : MonoBehaviour
         PlayerPrefs.SetFloat("btnOffX", btnOffX);
         PlayerPrefs.SetFloat("btnOffY", btnOffY);
         PlayerPrefs.SetFloat("btnAlpha", btnAlpha);
-        for (int i = 0; i < 7; i++)
+        for (int i = 0; i < 5; i++)
         {
             PlayerPrefs.SetFloat("btnPerX" + i, btnPerX[i]);
             PlayerPrefs.SetFloat("btnPerY" + i, btnPerY[i]);
@@ -754,6 +758,8 @@ public partial class Game : MonoBehaviour
         shuttleGo = World.BuildShuttle(selShuttle);
         var trail = shuttleGo.AddComponent<TrailRenderer>(); shuttleTrail = trail;
         trail.time = .45f; trail.startWidth = .14f; trail.endWidth = 0f;
+        trail.minVertexDistance = .015f; trail.numCornerVertices = 4; trail.numCapVertices = 4;
+        ClearFlightFx();
         trail.material = ParticleMat(SoftDot());
         trail.startColor = new Color(1f, .85f, .35f, .85f);
         trail.endColor = new Color(1f, .45f, .15f, 0f);
@@ -774,6 +780,7 @@ public partial class Game : MonoBehaviour
         scoreMe = 0; scoreAi = 0; setsMe = setsAi = preSetsMe = preSetsAi = 0; stamina = 1; energy = .5f; hype = 0; botHype = 0;
         shuttleSquash = Vector3.one;
         combo = 0; comboT = 0; heroCd = 0; heroBuffT = 0; dashT = 0;
+        comboKind = ""; comboWindow = spinPrimeT = rescuePrimeT = curveNextT = fireZoneT = rescueRingT = 0;
         wind = new Vector2(HotStore.WindBase[selMap] * hotWindScale, 0); windTargetX = wind.x; windTargetZ = 0; windT = 6;
         skillCd = new float[4]; paused = false;
         if (Doubles && maxTouches == 5) maxTouches = 6; // GDD TouchRule 2v2: 6 chạm
@@ -786,7 +793,7 @@ public partial class Game : MonoBehaviour
         phase = "serve"; phaseT = 0; serveWhistled = false; touches = 0; rallyHits = 0; lastTouchTeam = -1;
         combo = 0; comboT = 0; lastReceiveKind = ""; botCoyoteT = 0; lastBlockRally = -1;
         rec.Clear(); replayFrames = null; cutStage = -1; cutSkipArmed = false; Time.timeScale = 1f;
-        shuttleLive = false; pendPlayer = null;
+        shuttleLive = false; pendPlayer = null; ClearFlightFx();
         var holder = Server(serveTeam);
         if (holder != null)
         {
@@ -979,29 +986,26 @@ public partial class Game : MonoBehaviour
         }
         return vel;
     }
-    void DoKick(Player p, Vector3 target, float power, string kind)
+    void DoKick(Player p, Vector3 target, float power, string kind, int hero = -1, string fxKind = "")
     {
         if (p == null || PointLocked) return; // sau điểm không ai đá nữa
         bool serveKind = kind == "serve" || kind == "servejuggle";
         if (serveKind && (phase != "serve" || !serveWhistled)) return;
         if (!serveKind && phase != "rally") return;
         // shuttle falls to the foot first, then flies
-        pendPlayer = p; pendTarget = target; pendPower = power; pendKind = kind; pendT = 0;
+        pendPlayer = p; pendTarget = target; pendPower = power; pendKind = kind; pendHero = hero; pendFxKind = fxKind; pendT = 0;
         PlayClip(p, kind == "chest" ? "chest" : kind == "receive" || kind == "pass" ? "receive" :
-            kind == "juggle" || kind == "servejuggle" ? "juggle" : kind == "fire" || kind == "jump" ? kind :
+            kind == "juggle" || kind == "servejuggle" ? "juggle" : kind == "fire" || kind == "jump" || kind == "slam" ? "fire" :
             kind == "heel" ? "heel" : kind == "spin" ? "spin" : "kick");
-        if (p == me)
-        {
-            if (kind == "spin") CastFx("XOÁY CỰC ĐẠI!", new Color(.25f, .85f, 1f), .6f);
-            else if (kind == "fire") CastFx("SIÊU MÓC!", new Color(1f, .4f, .08f), 1f);
-            else if (kind == "jump") CastFx("QUÉT BIÊN!", new Color(1f, .85f, .2f), .8f);
-        }
+        // Không chữ/cut-in: chỉ khựng hình rất ngắn cho móc/đập sàn khi offline.
+        if (p == me && selMode != 2 && (kind == "fire" || kind == "slam"))
+        { hitstopT = Mathf.Max(hitstopT, .035f); Time.timeScale = .12f; }
     }
     void FireKick()
     {
         if (PointLocked || pendPlayer == null) { pendPlayer = null; return; }
         var p = pendPlayer; var target = pendTarget; float power = pendPower; string kind = pendKind;
-        pendPlayer = null;
+        int hero = pendHero; string fxKind = pendFxKind; pendPlayer = null; pendHero = -1; pendFxKind = "";
         bool wasPerfect = pendPerfect && (p.remote || p.team == 0 && !p.isMate);
         Vector3 from = ContactPoint(p);
         if (kind == "chest") from = p.pos + new Vector3(0, 1.02f, (p.team == 0 ? -1 : 1) * .30f);
@@ -1010,14 +1014,15 @@ public partial class Game : MonoBehaviour
         // bot đỡ tới điểm dựng bóng đã chọn (không nảy tại chỗ rồi loay hoay)
         // bot tâng dựng bóng tới vị trí đã chọn (gần lưới/phía trống) để đập tiếp
         botCoyoteT = 0;
-        if (kind == "jump" || kind == "fire") from.y = Mathf.Clamp(from.y, .9f, 1.3f);
+        if (kind == "jump" || kind == "fire" || kind == "slam") from.y = Mathf.Clamp(from.y, .9f, 1.45f);
         shuttlePos = from;
         float dist = Vector3.Distance(new Vector3(from.x, 0, from.z), new Vector3(target.x, 0, target.z));
         float flight;
-        if (kind == "receive" || kind == "chest") flight = 1.08f;
-        else if (kind == "juggle" || kind == "servejuggle") flight = 1.15f;
+        if (kind == "receive" || kind == "chest") flight = Mathf.Lerp(.78f, 1.55f, Mathf.Clamp01(power));
+        else if (kind == "juggle" || kind == "servejuggle") flight = Mathf.Lerp(.72f, 1.65f, Mathf.Clamp01(power)); // tâng chỉnh lực: giữ lâu cầu cao
         else if (kind == "pass") flight = Mathf.Clamp(dist / 4.4f, .55f, 1.05f);
         else if (kind == "fire") flight = Mathf.Clamp(dist / 7.5f, .55f, 1.0f);
+        else if (kind == "slam") flight = Mathf.Clamp(dist / 9f, .42f, .8f); // đạp cắm sàn
         else flight = Mathf.Lerp(1.85f, 1.05f, power) * Mathf.Clamp(dist / 6.5f, .62f, 1.25f);
         if (wasPerfect) flight *= .82f; // PERFECT: nhanh, khó đỡ
         Vector3 vel;
@@ -1033,7 +1038,9 @@ public partial class Game : MonoBehaviour
         else vel = SolveLaunch(from, target, flight, kind);
         shuttleVel = vel; shuttleLive = kind != "servejuggle";
         phase = kind == "servejuggle" ? "serve" : "rally";
-        curveAmt = kind == "spin" ? (target.x >= from.x ? 2.6f : -2.6f) : 0; magnusT = kind == "spin" ? .5f : 0;
+        bool curved = kind == "spin" || (p == me && curveNextT > 0 && kind != "juggle" && kind != "receive");
+        curveAmt = curved ? (target.x >= from.x ? 2.6f : -2.6f) : 0; magnusT = curved ? .5f : 0;
+        if (curved && kind != "spin") curveNextT = 0;
         if (kind != "servejuggle")
         {
             if (lastTouchTeam != p.team) { touches = 0; }
@@ -1057,20 +1064,18 @@ public partial class Game : MonoBehaviour
             { combo++; comboT = 4f; AddHype(kind == "juggle" ? 3 : 7, false); }
             else if (kind != "serve")
             {
-                if (combo >= 2) { AddHype(6 + combo * 3, combo >= 4); banner = "COMBO x" + combo + "!"; bannerT = 1.0f; bannerCol = Color.white; }
+                if (combo >= 2) AddHype(6 + combo * 3, combo >= 4);
                 combo = 0; comboT = 0;
             }
             if (pendPerfect)
             {
-                banner = "SIÊU PHẨM!"; bannerT = 1.25f; bannerCol = new Color(1f, .85f, .2f);
                 AddHype(HeroTypeOf(selChar) == 2 ? 22 : 16, true); camShake = .22f;
-                confetti.transform.position = from + Vector3.up * .4f; confetti.Emit(90);
                 hitstopT = .06f; Time.timeScale = .05f;
             }
             pendPerfect = false;
         }
         foreach (var q in players) { q.aiDecided = false; q.aiHasPlan = false; q.aiReplanT = 0; }
-        AnimeHit(from, power, kind, wasPerfect);
+        StartFlightFx(p, from, power, fxKind != "" ? fxKind : kind, wasPerfect, hero);
         KickSound(kind == "juggle" || kind == "servejuggle" || kind == "pass" ||
             kind == "receive" || kind == "chest", power);
         // squash & stretch lúc chân chạm cầu: kéo dài theo trục cầu, hồi dần
@@ -1260,15 +1265,7 @@ public partial class Game : MonoBehaviour
 			shuttleSquash = Vector3.Lerp(shuttleSquash, Vector3.one,
 				1f - Mathf.Exp(-11f * Time.unscaledDeltaTime));
 			shuttleGo.transform.localScale = shuttleSquash * ShuttleSize;
-			if (shuttleTrail != null)
-			{
-				shuttleTrail.emitting = shuttleLive && spd > 3.0f;
-				shuttleTrail.time = Mathf.Clamp(.26f + spd * .022f, .26f, .55f);
-				shuttleTrail.startWidth = Mathf.Clamp(.035f + spd * .008f, .035f, .13f);
-				shuttleTrail.startColor = spd > 8.5f
-					? new Color(1f, .42f, .12f, .92f)   // đập mạnh: vệt lửa cam đỏ
-					: new Color(1f, .85f, .35f, .85f);  // thường: vệt vàng
-			}
+			ApplyFlightTrail(spd);
 		}
 		HandleInput(num);
 		UpdateFootRings();
@@ -1534,6 +1531,21 @@ public partial class Game : MonoBehaviour
 		if (heroBuffT > 0f)
 		{
 			heroBuffT -= dt;
+		}
+		if (comboWindow > 0f) comboWindow -= dt;
+		if (spinPrimeT > 0f) spinPrimeT -= dt;
+		if (rescuePrimeT > 0f) rescuePrimeT -= dt;
+		if (curveNextT > 0f) curveNextT -= dt;
+		if (fireZoneT > 0f) fireZoneT -= dt;
+		if (rescueRingT > 0f)
+		{
+			rescueRingT -= dt;
+			// vòng cứu Chị Đại: cầu rơi gần người tự hút về chân
+			if (me != null && phase == "rally" && shuttleLive && shuttlePos.z > -.4f && shuttleVel.y < 1f && TouchDistance(me) < 1.55f && shuttlePos.y < 1.7f)
+			{
+				var foot = FootPoint(me);
+				shuttleVel = Vector3.Lerp(shuttleVel, new Vector3((foot.x - shuttlePos.x) * 3f, 2.2f, (foot.z - shuttlePos.z) * 3f), dt * 5f);
+			}
 		}
 		if (comboT > 0f)
 		{
@@ -1893,12 +1905,13 @@ public partial class Game : MonoBehaviour
 
 
     // player actions
-    public void PlayerJuggle()
+    public void PlayerJuggle(float power = .35f)
     {
+        power = Mathf.Clamp(power, .18f, 1f);
         if (screen != Scr.Match || paused || pendPlayer != null || cutStage >= 0) return;
-        if (IncomingToMe()) { PlayerReceive(); return; } // cầu tới: ĐỠ trước, không tâng mất cơ chế
+        if (IncomingToMe()) { PlayerReceive(power); return; }
         if (phase == "serve" && serveTeam == 0 && Server(0) == me)
-        { DoKick(me, FootPoint(me), .35f, "servejuggle"); return; }
+        { comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f; DoKick(me, FootPoint(me), power, "servejuggle"); return; }
         if (phase != "rally") return;
         int maxT = maxTouches == 0 ? 99 : maxTouches;
         if (lastTouchTeam == 0 && touches >= maxT) { Toast("Hết lượt chạm — đá qua!"); return; }
@@ -1906,16 +1919,19 @@ public partial class Game : MonoBehaviour
         {
             juggleBufferT = 0;
             if (selMode == 2 && !netHost)
-            { GuestTouch("juggle"); Net.Send("A|" + netId + "|juggle|0|0|.35"); PlayClip(me, "juggle"); return; }
-            DoKick(me, FootPoint(me), .35f, "juggle");
+            { comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f; GuestTouch("juggle"); Net.Send("A|" + netId + "|juggle|0|0|" + power.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, "juggle"); return; }
+            comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f;
+            Toast(power > .55f ? "Tâng cao — ĐÁ để MÓC, giữ ĐÁ để ĐẬP SÀN" : "Tâng thấp — XOÁY sát lưới");
+            DoKick(me, FootPoint(me), power, "juggle");
         }
         else if (TouchDistance(me) <= 1.18f) juggleBufferT = .18f;
         else { juggleBufferT = 0; Toast("Chưa tới cầu — chạy lại gần!"); }
     }
-    public void PlayerReceive()
+    public void PlayerReceive(float power = .38f)
     {
+        power = Mathf.Clamp(power, .18f, 1f);
         if (screen != Scr.Match || paused || pendPlayer != null || cutStage >= 0 || phase != "rally") return;
-        if (!IncomingToMe()) { PlayerJuggle(); return; }
+        if (!IncomingToMe()) { PlayerJuggle(power); return; }
         if (maxTouches > 0 && lastTouchTeam == 0 && touches >= maxTouches) { Toast("Hết lượt chạm — đá qua!"); return; }
         if (CanTouch(shuttlePos.y > 1.02f ? "chest" : "receive"))
         {
@@ -1923,8 +1939,9 @@ public partial class Game : MonoBehaviour
             string kind = shuttlePos.y > 1.02f ? "chest" : "receive";
             lastReceiveKind = kind;
             if (selMode == 2 && !netHost)
-            { GuestTouch(kind); Net.Send("A|" + netId + "|" + kind + "|0|0|.35"); PlayClip(me, kind); return; }
-            DoKick(me, FootPoint(me), .38f, kind);
+            { GuestTouch(kind); Net.Send("A|" + netId + "|" + kind + "|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : kind) + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, kind); return; }
+            comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f;
+            DoKick(me, FootPoint(me), power, kind);
             Toast(kind == "chest" ? "Đỡ ngực!" : "Đỡ chân!");
         }
         else if (TouchDistance(me) <= 1.18f) juggleBufferT = .18f; // chỉ đệm khi đã chạy gần cầu
@@ -1939,8 +1956,10 @@ public partial class Game : MonoBehaviour
         var landing = PredictLanding();
         dashDest = new Vector3(Mathf.Clamp(landing.x, -2.35f, 2.35f), 0,
             Mathf.Clamp(landing.z + .34f, .28f, 4.65f));
-        dashT = .42f; dashRescue = true; rescueFlag = true; grazeSave = true;
+        dashT = .42f; dashRescue = true; rescueFlag = true; grazeSave = true; rescuePrimeT = 2.6f;
         PlayClip(me, "rescue");
+        Burst(me.pos + Vector3.up * .45f, new Color(.08f, .92f, .70f), 26, 2.6f);
+        Shockwave(new Vector3(me.pos.x, .08f, me.pos.z), new Color(.08f, .92f, .70f), 1.1f);
         AddHype(5, false);
         Toast("CỨU THUA!");
     }
@@ -1950,23 +1969,26 @@ public partial class Game : MonoBehaviour
         if (energy < .45f && hype < 50) { Toast("Hero cần năng lượng/HYPE 50%"); return; }
         energy = Mathf.Max(0, energy - .45f); hype = Mathf.Max(0, hype - 35);
         heroCd = 14f; heroBuffT = 4f;
-        banner = Chars[selChar].hero.Split('—')[0].Trim().ToUpper() + "!";
-        bannerT = 0f;
-        CastFx(banner, Chars[selChar].col, 1f);
-        confetti.transform.position = me.pos + Vector3.up * 1.5f; confetti.Emit(120);
-        if (HeroTypeOf(selChar) == 0) { stamina = 1; Toast("Tia Chớp: tăng tốc + đầy thể lực"); }
-        else if (HeroTypeOf(selChar) == 1)
+        // Ultimate không hiện chữ: hạt + sóng màu hero, cầu mang hiệu ứng riêng.
+        Burst(me.pos + Vector3.up * .8f, Chars[selChar].col, 42, 3.4f);
+        Shockwave(new Vector3(me.pos.x, .08f, me.pos.z), Chars[selChar].col, 1.7f);
+        int ht = HeroTypeOf(selChar);
+        if (ht == 0) { stamina = 1; curveNextT = 5f; ghostEmit = 0; Toast("Gió Lốc: bóng mờ, cú đá tiếp theo cong hướng"); }
+        else if (ht == 1)
         {
-            me.jumpV = 4.6f * me.jumpStat;
-            if (CanTouch("jump")) { pendPerfect = true; PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.7f : 1.7f, .05f, -3.3f), 1f, "jump"); }
-            else Toast("Bật Cao: cửa sổ PERFECT rộng");
+            me.jumpV = 4.8f * me.jumpStat; PlayClip(me, "fire");
+            if (CanTouch("fire")) { pendPerfect = true; PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.7f : 1.7f, .05f, -3.3f), 1f, "fire"); }
+            else { comboKind = "high"; comboWindow = 2.6f; Toast("Móc Lửa: tâng/đá ngay để móc lửa PERFECT"); }
         }
-        else if (HeroTypeOf(selChar) == 2)
+        else if (ht == 2)
         {
-            if (CanTouch("fire")) { pendPerfect = true; me.jumpV = 4.2f; PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.9f : 1.9f, .05f, -3.6f), 1f, "fire"); }
-            else Toast("Cháy Lưới: đập mạnh hơn");
+            me.jumpV = 4.4f * me.jumpStat; PlayClip(me, "fire");
+            var zt = new Vector3(me.pos.x >= 0 ? -1.6f : 1.6f, .05f, -3.2f);
+            fireZonePos = zt; fireZoneT = 5f;
+            if (CanTouch("slam")) { pendPerfect = true; PlayerKickTo(zt, 1f, "slam"); }
+            Toast("Cháy Lưới: vùng lửa làm chậm đối thủ");
         }
-        else { PlayerDashRescue(); Toast("Không Rơi: vùng đỡ rộng + dash hút cầu"); }
+        else { rescueRingT = 4f; PlayerDashRescue(); Toast("Cứu Thần Tốc: vòng cứu hút cầu về chân"); }
     }
     void UpdateJuggleBuffer(float dt)
     {
@@ -1978,7 +2000,7 @@ public partial class Game : MonoBehaviour
             juggleBufferT = 0;
             if (IncomingToMe()) PlayerReceive();
             else if (selMode == 2 && !netHost)
-            { GuestTouch("juggle"); Net.Send("A|" + netId + "|juggle|0|0|.35"); PlayClip(me, "juggle"); }
+            { GuestTouch("juggle"); Net.Send("A|" + netId + "|juggle|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, "juggle"); }
             else DoKick(me, FootPoint(me), .35f, "juggle");
         }
         else if (juggleBufferT <= 0 && phase == "rally") Toast("Chưa tới cầu — chạy lại gần!");
@@ -1990,24 +2012,33 @@ public partial class Game : MonoBehaviour
         {
             if (selMode == 2 && !netHost)
             {
+                StartFlightFx(me, shuttlePos, power, "serve", pendPerfect);
                 Net.Send(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "A|{3}|serve|{0:F2}|{1:F2}|{2:F2}", target.x, target.z, power, netId) + (pendPerfect ? "|1" : "|0"));
+                    "A|{3}|serve|{0:F2}|{1:F2}|{2:F2}", target.x, target.z, power, netId) + (pendPerfect ? "|1" : "|0") +
+                    "|serve|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
                 PlayClip(me, "kick"); return;
             }
             DoKick(me, target, power, "serve");
             if (target.z < -4.25f) Toast("Quá lực! Cầu bay ra ngoài");
             return;
         }
+        string fxKind = "";
+        // combo nút: biến ĐÁ thường thành chiêu theo trạng thái trước đó
+        if (kind == "kick" && comboWindow > 0 && comboKind == "high")
+        { kind = power > .78f ? "slam" : "fire"; me.jumpV = Mathf.Max(me.jumpV, (kind == "slam" ? 4.2f : 3.8f) * me.jumpStat); power = Mathf.Max(power, kind == "slam" ? .92f : .82f); comboWindow = 0; Toast(kind == "slam" ? "ĐẬP SÀN!" : "MÓC TRÊN KHÔNG!"); }
+        else if (kind == "kick" && spinPrimeT > 0) { kind = "spin"; spinPrimeT = 0; Toast("ĐÁ CONG XOÁY!"); }
+        else if (kind == "kick" && rescuePrimeT > 0) { power = Mathf.Min(1f, power * 1.18f + .08f); rescuePrimeT = 0; fxKind = "rescue"; Toast("PHẢN CÔNG SAU CỨU!"); }
         if (!CanTouch(kind)) return;
         if (selMode == 2 && !netHost)
         {
             if (stamina < .12f) power *= .72f;
-            GuestTouch(kind);
+            GuestTouch(fxKind != "" ? fxKind : kind);
             Net.Send(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "A|{4}|{0}|{1:F2}|{2:F2}|{3:F2}", kind, target.x, target.z, power, netId) + (pendPerfect ? "|1" : "|0"));
+                "A|{4}|{0}|{1:F2}|{2:F2}|{3:F2}", kind, target.x, target.z, power, netId) + (pendPerfect ? "|1" : "|0") +
+                "|" + (fxKind != "" ? fxKind : kind) + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
             pendPerfect = false; PlayClip(me, "kick"); return;
         }
-        float cost = kind == "fire" || kind == "jump" ? .13f : kind == "spin" ? .08f : .04f;
+        float cost = kind == "fire" || kind == "jump" || kind == "slam" ? .13f : kind == "spin" ? .08f : .04f;
         if (stamina < .12f) power *= .72f; // đuối sức: đá yếu hơn
         stamina = Mathf.Max(0, stamina - cost);
         // PERFECT smash: đúng độ cao + lực nạp đủ (Bé Mít/hero cửa sổ rộng hơn)
@@ -2015,14 +2046,14 @@ public partial class Game : MonoBehaviour
         float hi = HeroTypeOf(selChar) == 1 || heroBuffT > 0 ? 1.95f : 1.78f;
         float sweetD = Vector2.Distance(new Vector2(me.pos.x, me.pos.z),
             new Vector2(shuttlePos.x, shuttlePos.z));
-        if ((kind == "fire" || kind == "jump" || kind == "kick") && power > .70f &&
+        if ((kind == "fire" || kind == "jump" || kind == "slam" || kind == "kick") && power > .70f &&
             shuttlePos.y >= lo && shuttlePos.y <= hi && sweetD >= .30f && sweetD <= .92f)
             pendPerfect = true; // GDD Sweet Spot quanh chân
         if (HeroTypeOf(selChar) == 2 && (kind == "fire" || kind == "jump")) power = Mathf.Min(1f, power * 1.12f);
         int maxT2 = maxTouches == 0 ? 99 : maxTouches;
         if (lastTouchTeam == 0 && touches >= maxT2 - 1 && kind != "juggle")
         { power = Mathf.Min(1f, power * 1.15f); AddHype(8, false); Toast("Chạm cuối áp lực +15%!"); }
-        DoKick(me, target, power, kind);
+        DoKick(me, target, power, kind, -1, fxKind);
         if (target.z < -4.25f) Toast("Quá lực! Cầu bay ra ngoài");
     }
     // Quá lực: càng dư lực càng bay xa khỏi vạch cuối sân (|z| 4.25)
@@ -2046,7 +2077,7 @@ public partial class Game : MonoBehaviour
         // không thiệt hơn reach của bot (.98/.88/.76/.64 theo độ cao).
         float radius = kind == "receive" || kind == "chest" ? .85f :
                        kind == "juggle" ? .88f :
-                       kind == "jump" || kind == "fire" ? .92f : .92f;
+                       kind == "jump" || kind == "fire" || kind == "slam" ? .98f : .92f;
         if ((p == me || p.remote) && HeroTypeOf(p.charIdx) == 3) radius *= 1.20f; // Libero +20% đúng mô tả
         if (p == me && HeroTypeOf(selChar) == 3 && heroBuffT > 0) radius += .10f;
         return radius;
@@ -2058,8 +2089,8 @@ public partial class Game : MonoBehaviour
         if (p.team == 1 && shuttlePos.z > .55f) return false;
         float maxY = kind == "receive" || kind == "chest" ? 1.58f :
                      kind == "juggle" ? 1.72f :
-                     kind == "jump" || kind == "fire" ? 2.05f : 1.90f;
-        float minY = kind == "jump" || kind == "fire" ? .45f : .08f;
+                     kind == "jump" || kind == "fire" || kind == "slam" ? 2.15f : 1.90f;
+        float minY = kind == "jump" || kind == "fire" || kind == "slam" ? .45f : .08f;
         return TouchDistance(p) <= TouchRadius(p, kind) &&
                shuttlePos.y >= minY && shuttlePos.y <= maxY;
     }
@@ -2067,10 +2098,11 @@ public partial class Game : MonoBehaviour
     public void PlayerSkill(int i)
     {
         if (screen != Scr.Match || paused || skillCd[i] > 0 || PointLocked) return;
-        if (i == 0) // spin
+        if (i == 0) // XOÁY: tâng thấp+XOÁY sát lưới, hoặc XOÁY+ĐÁ cong
         {
-            if (!CanTouch("spin") && phase != "serve") return;
-            skillCd[i] = 6; PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.8f : 1.8f, .05f, -3.4f), .72f, "spin");
+            if (comboWindow > 0 && comboKind == "low" && CanTouch("spin"))
+            { skillCd[i] = 6; comboWindow = 0; PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.5f : 1.5f, .05f, -1.15f), .58f, "spin"); Toast("XOÁY SÁT LƯỚI!"); }
+            else { spinPrimeT = 2.6f; Toast("XOÁY sẵn sàng — ĐÁ để đá cong"); }
         }
         else if (i == 1) // fire smash
         {
@@ -2090,11 +2122,15 @@ public partial class Game : MonoBehaviour
                 shuttlePos.z > -.55f && shuttlePos.z < .65f && shuttlePos.y > 1.15f && shuttleVel.z > 3f)
             {
                 PlayClip(me, "block"); me.jumpV = 3.2f;
-                if (selMode == 2 && !netHost) { Net.Send("A|" + netId + "|block|0|0|0"); return; }
+                if (selMode == 2 && !netHost)
+                {
+                    StartFlightFx(me, shuttlePos, .85f, "block", false);
+                    Net.Send("A|" + netId + "|block|0|0|0|0|block|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
+                    return;
+                }
                 shuttleVel = new Vector3(shuttleVel.x * .25f, 1.5f, -2.8f);
-                curveAmt = 0; lastTouchTeam = 0; touches = 1;
-                banner = "CHẮN THÉP!"; bannerT = 1.1f; bannerCol = Color.white; blockFlag = true;
-                CastFx("CHẮN THÉP!", new Color(.6f, .7f, 1f), .8f);
+                curveAmt = 0; lastTouchTeam = 0; touches = 1; blockFlag = true;
+                StartFlightFx(me, shuttlePos, .85f, "block", false);
                 KickSound(false, .85f); energy = Mathf.Clamp01(energy + .12f);
                 return;
             }
@@ -2126,7 +2162,7 @@ public partial class Game : MonoBehaviour
                 { joyPointer = pt.id; joyActive = true; joyBase = pt.pos; joyCur = pt.pos; }
                 else if (pt.pos.x >= W * .44f && aimPointer == -1)
                 {
-                    if (touchMode == 0 && OverJuggleBtn(pt.pos)) { PlayerJuggle(); continue; }
+                    
                     if (touchMode == 0 && OverHeroBtn(pt.pos)) { PlayerHero(); continue; }
                     if (touchMode == 0 && OverRescueBtn(pt.pos)) { PlayerSkill(2); continue; }
                     aimPointer = pt.id; aimStart = pt.pos; aimCur = pt.pos; aiming = true; aimSnap = true;
@@ -2140,7 +2176,7 @@ public partial class Game : MonoBehaviour
                         float best = 1e9f;
                         foreach (var b in BtnLayout())
                         {
-                            if (b.kind == "juggle" || b.kind == "rescue" || b.kind == "hero") continue;
+                            if (b.kind == "rescue" || b.kind == "hero") continue;
                             float d = Vector2.Distance(ui, new Vector2(b.cx, b.cy));
                             if (d < best) { best = d; chargeKind = b.kind; }
                         }
@@ -2170,14 +2206,20 @@ public partial class Game : MonoBehaviour
                 {
                     aimPointer = -1;
                     float drag = Vector2.Distance(aimStart, aimCur);
-                    int cdi = chargeKind == "spin" ? 0 : chargeKind == "fire" ? 1 : chargeKind == "jump" ? 3 : -1;
+                    if (chargeKind == "juggle")
+                    {
+                        float jp = Mathf.Clamp(.22f + chargeT * .95f + drag / (H * 1.4f), .18f, 1f);
+                        if (IncomingToMe()) PlayerReceive(jp); else PlayerJuggle(jp);
+                        aiming = false; chargeKind = ""; continue;
+                    }
+                    if (chargeKind == "spin" && drag <= H * .09f)
+                    { PlayerSkill(0); aiming = false; chargeKind = ""; continue; }
+                    int cdi = chargeKind == "spin" ? 0 : -1;
                     Vector3 shot = OverHit(aimTarget, aimPower); // chỉ cú tự ngắm, không áp cho bot/hero
                     if (cdi >= 0 && skillCd[cdi] > 0) Toast("Chiêu đang hồi!");
                     else if (chargeKind != "" && (CanTouch(chargeKind) || phase == "serve"))
                     {
-                        if (chargeKind == "fire") { skillCd[1] = 9; me.jumpV = 3.8f * me.jumpStat; }
                         if (chargeKind == "spin") skillCd[0] = 6;
-                        if (chargeKind == "jump") { skillCd[3] = 5; me.jumpV = 3.6f * me.jumpStat; }
                         PlayerKickTo(shot, aimPower, chargeKind);
                     }
                     else if (chargeKind == "" && swipeMode && drag > H * .09f)
@@ -2232,8 +2274,7 @@ public partial class Game : MonoBehaviour
     bool OverButton(Vector2 screenPos)
     {
         // chạm trúng nút đá/skill giữ-để-nạp (kể cả khi đã kéo nút đi chỗ khác)
-        return OverBtnKind(screenPos, "kick") || OverBtnKind(screenPos, "spin") ||
-               OverBtnKind(screenPos, "jump") || OverBtnKind(screenPos, "fire");
+        return OverBtnKind(screenPos, "kick") || OverBtnKind(screenPos, "juggle") || OverBtnKind(screenPos, "spin");
     }
     void UpdateAim()
     {

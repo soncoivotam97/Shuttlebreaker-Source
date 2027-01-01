@@ -149,6 +149,8 @@ CỨU|救球|セーブ
 PAUSED|暂停|一時停止
 Resume|继续|再開
 Main menu|主菜单|メインメニュー
+Back to lobby|返回房间|ロビーへ戻る
+Main screen|主屏幕|ホーム画面
 Skip ›|跳过 ›|スキップ ›
 VICTORY!|胜利！|勝利！
 DEFEAT...|失败…|敗北…

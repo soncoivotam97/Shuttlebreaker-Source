@@ -29,12 +29,11 @@ public partial class Game
         ClearBotWarn();
         if (ulti)
         {
-            botHype = 0; banner = "BOT ULTI!"; bannerT = 1.2f;
-            bannerCol = new Color(1f, .45f, .15f); camShake = .2f;
+            botHype = 0; bannerT = 0f; camShake = .2f;
             hitstopT = .045f; Time.timeScale = .08f;
         }
         if (kind == "fire") p.jumpV = 3.5f * p.jumpStat;
-        DoKick(p, target, power, kind);
+        DoKick(p, target, power, kind, ulti ? HeroTypeOf(p.charIdx) : -1);
     }
     public struct BotProfile
     {
@@ -63,7 +62,8 @@ public partial class Game
     {
         // tốc độ thật theo độ khó (không còn cap nhân chồng làm bot teleport)
         float baseSp = selDiff == 0 ? 2.8f : selDiff == 1 ? 3.6f : 5.10f;
-        return baseSp * hotAiSpeedMul * p.speedStat * (p.isMate ? .94f : 1f);
+        float slow = fireZoneT > 0 && p.team == 1 && Vector2.Distance(new Vector2(p.pos.x,p.pos.z), new Vector2(fireZonePos.x,fireZonePos.z)) < 1.25f ? .45f : 1f; // vùng lửa Cháy Lưới
+        return baseSp * hotAiSpeedMul * p.speedStat * (p.isMate ? .94f : 1f) * slow;
     }
     float AiAccel(Player p) { return (selDiff == 0 ? 11f : selDiff == 1 ? 16f : 27f) * p.speedStat; }
     float AiReact(Player p) { return (selDiff == 0 ? .36f : selDiff == 1 ? .22f : .07f) * (p.isMate ? .8f : 1f); }
@@ -516,15 +516,13 @@ public partial class Game
         if (!botUlti && !firstTouch && p.aiSkillCd <= 0)
         {
             p.aiSkillCd = selDiff == 0 ? 16f : selDiff == 1 ? 10f : 4f;
-            string name;
             if (shuttlePos.y > .9f && distNet < 2.6f)
-            { kind = "fire"; power = 1f; name = "SIÊU MÓC"; }
+            { kind = "fire"; power = 1f; }
             else if (foe != null && Mathf.Abs(foe.pos.z) > 3f)
-            { kind = "heel"; power = .36f; name = "GÓT BỎ NHỎ"; target.z = (p.team == 1 ? 1f : -1f) * 1.1f; }
+            { kind = "heel"; power = .36f; target.z = (p.team == 1 ? 1f : -1f) * 1.1f; }
             else
-            { kind = "spin"; power = Mathf.Max(power, .7f); name = "XOÁY"; }
-            banner = (p.isMate ? "ĐỒNG ĐỘI " : "MÁY ") + name + "!"; bannerT = 1.0f;
-            bannerCol = new Color(1f, .6f, .2f);
+            { kind = "spin"; power = Mathf.Max(power, .7f); }
+            // Không banner tên chiêu: vệt/hạt của quả cầu tự thể hiện kiểu đá.
         }
         // Cầu sẽ quá thấp sau 0.30s báo trước: đá thường ngay, khỏi hụt
         if (p.team == 1 && kind == "fire" &&
@@ -545,11 +543,10 @@ public partial class Game
         }
         if (botUlti)
         {
-            botHype = 0; banner = "BOT ULTI!"; bannerT = 1.2f;
-            bannerCol = new Color(1f, .45f, .15f); camShake = .2f;
+            botHype = 0; bannerT = 0f; camShake = .2f;
             hitstopT = .045f; Time.timeScale = .08f; // hitstop khoảnh khắc ulti
         }
         if (kind == "fire") p.jumpV = 3.5f * p.jumpStat;
-        DoKick(p, target, power, kind);
+        DoKick(p, target, power, kind, botUlti ? HeroTypeOf(p.charIdx) : -1);
     }
 }

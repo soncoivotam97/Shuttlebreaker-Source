@@ -152,6 +152,64 @@ public partial class Game
         Panel(new Rect(r.x + 10, r.y + 6, r.width - 20, 54),
             new Color(.35f, .75f, 1f, .13f));
     }
+    // Panel MenuV2 đồng bộ một họ khung/ruột kính, nhưng tùy biến
+    // từng màn: chỉ cài đặt dùng panel_settings (bánh răng ở góc),
+    // các màn khác dùng khung sạch panel_friends_notext (không bánh
+    // răng) + huy hiệu riêng ở góc trái trên + vệt sáng nhấn riêng.
+    //   friends: icon cộng đồng · profile: để trống góc (đã có avatar lớn)
+    //   pause: icon pause · buttons: icon ĐÁ · win: quả cầu đá
+    // Thiếu asset khung -> GlassPanel vẽ tay cùng tông, huy hiệu vẫn vẽ.
+    void MenuV2Panel(Rect r, string kind = "settings")
+    {
+        bool settings = kind == "settings";
+        var tex = MenuTex(settings ? "panel_settings" : "panel_friends_notext");
+        if (tex == null && !settings) tex = MenuTex("panel_mode_notext");
+        if (tex == null) GlassPanel(r);
+        else
+        {
+            Panel(new Rect(r.x, r.y + 7, r.width, r.height), new Color(0, .05f, .12f, .45f));
+            // Ruột cài đặt gần như đục hẳn để sân/lưới không xuyên qua
+            // làm rối slider; các panel khác vẫn giữ kính trong nhẹ.
+            Panel(new Rect(r.x + 14, r.y + 14, r.width - 28, r.height - 28),
+                settings ? new Color(.015f, .07f, .18f, .97f)
+                         : new Color(.03f, .12f, .26f, .84f));
+            float bl = Mathf.Min(76f, r.width * .18f), bt = Mathf.Min(62f, r.height * .22f);
+            float bb = Mathf.Min(46f, r.height * .16f);
+            DrawTex9(r, tex, bl, bl, bt, bb);
+        }
+        // vệt sáng nhấn riêng từng màn, vẫn cùng tông kính cyan/vàng
+        Color accent = kind == "profile" || kind == "win"
+            ? new Color(1f, .72f, .15f, .12f)          // vàng: hồ sơ / kết quả
+            : kind == "pause"
+            ? new Color(1f, .55f, .25f, .11f)          // cam ấm: tạm dừng
+            : new Color(.35f, .75f, 1f, .10f);         // cyan: còn lại
+        Panel(new Rect(r.x + 24, r.y + 18, r.width - 48, 40), accent);
+        // Cài đặt: bánh răng có sẵn trong panel_settings.
+        // Hồ sơ: để trống góc, không avatar (đã có avatar lớn ở giữa).
+        if (settings || kind == "profile") return;
+        // huy hiệu góc trái trên, đúng vị trí bánh răng của cài đặt
+        string emblem = kind == "friends" ? "icon_community"
+            : kind == "pause" ? "icon_pause"
+            : kind == "buttons" ? "skill_icon_kick"
+            : "shuttle_white"; // win
+        float es = kind == "buttons" ? 54f : 68f; // panel chỉnh nút sát mép trái
+        var er = new Rect(r.x - es * .22f, r.y - es * .22f, es, es);
+        var et = MenuTex(emblem);
+        if (et != null) GUI.DrawTexture(er, et, ScaleMode.StretchToFill, true);
+    }
+    // Nền sau panel: mở từ menu thì phủ background menu (ngẫu nhiên
+    // như main menu) thay sân map 3D; mở trong trận giữ sân + phủ mờ.
+    void DrawPanelBackdrop(bool fromMenu)
+    {
+        if (fromMenu)
+        {
+            UpdateMenuBg();
+            if (menuBgCur != null) DrawMenuBgFull();
+        }
+        GUI.color = new Color(.01f, .04f, .10f, fromMenu ? .38f : .48f);
+        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
+        GUI.color = Color.white;
+    }
     // Nút MenuV2 (btn_primary/btn_secondary + pressed), thiếu asset
     // fallback nút gradient cũ.
     bool MenuV2Btn(Rect r, string label, bool primary = true, int font = 18)
@@ -295,8 +353,37 @@ public partial class Game
     bool mapPickerOpen; float mapPickerT; int mapPickerFrame = -1; float mapPickerTime;
     bool btnEdit; Vector2 btnDragStart; float btnDragX, btnDragY;
     int btnSel = -1, btnDragIdx = -1; // nút đang chọn / đang kéo riêng (-1 = kéo cả cụm)
-    static readonly string[] BtnNames = { "ĐÁ", "ĐỠ/TÂNG", "XOÁY", "QUÉT", "MÓC", "CỨU", "HERO" };
-    static readonly string[] BtnNamesEn = { "KICK", "RECEIVE", "SPIN", "JUMP", "FIRE", "RESCUE", "HERO" };
+    // Ảnh chụp cấu hình nút lúc mở trang: kéo/slider/Mặc định chỉ là bản nháp,
+    // bấm Lưu mới ghi thật; bấm XONG mà chưa lưu thì khôi phục ảnh chụp này.
+    bool btnEditSnap;
+    float snapBtnScale, snapBtnOffX, snapBtnOffY, snapBtnAlpha;
+    float[] snapBtnPerX = new float[5], snapBtnPerY = new float[5], snapBtnPerSz = new float[5];
+    void CaptureBtnSnap()
+    {
+        snapBtnScale = btnScale; snapBtnOffX = btnOffX; snapBtnOffY = btnOffY; snapBtnAlpha = btnAlpha;
+        for (int i = 0; i < 5; i++)
+        { snapBtnPerX[i] = btnPerX[i]; snapBtnPerY[i] = btnPerY[i]; snapBtnPerSz[i] = btnPerSz[i]; }
+        btnEditSnap = true;
+    }
+    void RestoreBtnSnap()
+    {
+        if (!btnEditSnap) return;
+        btnScale = snapBtnScale; btnOffX = snapBtnOffX; btnOffY = snapBtnOffY; btnAlpha = snapBtnAlpha;
+        for (int i = 0; i < 5; i++)
+        { btnPerX[i] = snapBtnPerX[i]; btnPerY[i] = snapBtnPerY[i]; btnPerSz[i] = snapBtnPerSz[i]; }
+    }
+    bool BtnEditDirty()
+    {
+        if (!btnEditSnap) return false;
+        if (btnScale != snapBtnScale || btnOffX != snapBtnOffX ||
+            btnOffY != snapBtnOffY || btnAlpha != snapBtnAlpha) return true;
+        for (int i = 0; i < 5; i++)
+            if (btnPerX[i] != snapBtnPerX[i] || btnPerY[i] != snapBtnPerY[i] ||
+                btnPerSz[i] != snapBtnPerSz[i]) return true;
+        return false;
+    }
+    static readonly string[] BtnNames = { "ĐÁ", "ĐỠ/TÂNG", "XOÁY", "CỨU", "HERO" };
+    static readonly string[] BtnNamesEn = { "KICK", "RECEIVE", "SPIN", "RESCUE", "HERO" };
     bool BlueBtn(Rect r, string label, GUIStyle st = null, string icon = null)
     { return GradBtn(r, label, BlueHi, Blue, BlueDark, st, icon); }
     bool GhostBtn(Rect r, string label, GUIStyle st = null)
@@ -365,8 +452,12 @@ public partial class Game
     {
         bool dim = cdLeft > 0;
         if (tint == default) tint = Color.white;
-        float ba = btnAlpha; // độ trong suốt nút (Cài đặt > Kéo từng nút)
-        var frameTex = frame != null ? MenuTex(frame) : null;
+        float ba = btnAlpha; // độ trong suốt nút (Cài đặt > Tùy chỉnh nút)
+        // Bộ 5 nút mới là nút tròn nguyên khối (đã có vòng pha lê riêng),
+        // nên khi có skill_icon_* thì không vẽ thêm skill_frame_cyan nữa
+        // để tránh hai vòng chồng nhau; thiếu asset mới dùng khung cũ.
+        var skillTex = MenuTex("skill_icon_" + icon);
+        var frameTex = skillTex == null && frame != null ? MenuTex(frame) : null;
         if (frameTex != null)
         {
             // khung skill đồng bộ joystick_base (skill_frame_cyan, vòng sound cyan): nới 6% cho viền/glow không bị cụt,
@@ -377,7 +468,7 @@ public partial class Game
                 frameTex, ScaleMode.StretchToFill, true);
             GUI.color = Color.white;
         }
-        else
+        else if (skillTex == null)
         {
             Circle(r, new Color(tint.r, tint.g, tint.b, (dim ? .18f : .38f) * ba));
             var ring = new Rect(r.x - 1.5f, r.y - 1.5f, r.width + 3, r.height + 3);
@@ -387,14 +478,13 @@ public partial class Game
             Circle(new Rect(r.x + 3, r.y + 3, r.width - 6, r.height - 6), new Color(tint.r * .55f, tint.g * .55f, tint.b * .55f, (dim ? .35f : .55f) * ba));
             Circle(new Rect(r.x + r.width * .18f, r.y + r.height * .06f, r.width * .64f, r.height * .34f), new Color(1, 1, 1, (dim ? .05f : .18f) * ba));
         }
-        // icon skill (skill_icon_*): ruột trong suốt thật, chỉ giữ hành
-        // động cyan trong vòng frame kiểu joystick_base (ruột frame
-        // cũng trong suốt) nên cảnh sau nút xuyên qua được; vẽ lớn
-        // 88% vòng cho rõ hành động. Thiếu asset -> icon cũ như trước
-        var it = MenuTex("skill_icon_" + icon) ?? Icon(icon);
+        // icon skill (skill_icon_*): bộ 5 nút nguyên khối trong suốt
+        // ngoài vòng, đĩa nút chiếm ~92% canvas 512 nên vẽ 110% vùng
+        // bấm để vòng khớp cỡ nút cũ. Thiếu asset -> icon cũ như trước
+        var it = skillTex ?? Icon(icon);
         if (it != null)
         {
-            float isz = r.width * .88f;
+            float isz = r.width * (skillTex != null ? 1.10f : .88f);
             GUI.color = new Color(1, 1, 1, (dim ? .45f : .97f) * ba);
             GUI.DrawTexture(new Rect(r.x + (r.width - isz) / 2, r.y + (r.height - isz) / 2, isz, isz), it);
             GUI.color = Color.white;
@@ -438,7 +528,7 @@ public partial class Game
             case Scr.Profile: DrawProfile(); break;
             case Scr.Online: DrawOnline(); break;
             case Scr.VS: DrawVS(); break;
-            case Scr.Match: DrawAnimeFx(); DrawHud(); break;
+            case Scr.Match: DrawHud(); break;
             case Scr.Win: DrawWin(); break;
         }
         // Highlight/cutscene/replay: ẩn hết HUD phụ (ping, banner mất kết
@@ -1346,21 +1436,22 @@ public partial class Game
     }
     void DrawBtnEdit()
     {
-        GUI.color = new Color(.03f, .11f, .20f, .55f);
-        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
-        GUI.color = Color.white;
-        ShadowText(new Rect(uiW / 2 - 460, 18, 920, 42),
-            L("Chạm chọn 1 nút rồi kéo riêng từng nút", "Tap a button, then drag it on its own"), stBig, Color.white);
-        ShadowText(new Rect(uiW / 2 - 460, 60, 920, 34),
+        if (!btnEditSnap) CaptureBtnSnap(); // mở trang: chụp cấu hình đang lưu
+        DrawPanelBackdrop(!settingsFromMatch);
+        // tiêu đề nép trái, chừa góc phải trên cho 3 nút Mặc định / Lưu / XONG
+        ShadowText(new Rect(18, 14, uiW - 510, 42),
+            L("Chạm chọn nút rồi kéo riêng từng nút", "Tap a button, drag it on its own"),
+            St(stBig, 27, align: TextAnchor.MiddleLeft), Color.white);
+        ShadowText(new Rect(18, 56, uiW - 510, 34),
             btnSel >= 0
                 ? L("Đang chỉnh: ", "Editing: ") + (langEN ? BtnNamesEn[btnSel] : BtnNames[btnSel]) +
                   L(" · kéo trống = dời cả cụm", " · drag empty space = move whole cluster")
                 : L("Kéo trống = dời cả cụm · chạm nút để chỉnh riêng", "Drag empty space = move cluster · tap a button to edit it"),
-            St(stMid, 17), GoldSoft);
+            St(stMid, 17, align: TextAnchor.MiddleLeft), GoldSoft);
         // ---- nhận kéo TRƯỚC khi vẽ nút (khỏi nút tự nhận click) ----
         var e = Event.current;
-        if (e.type == EventType.MouseDown && e.mousePosition.y > 96 && e.mousePosition.y < UH - 70 &&
-            !(e.mousePosition.x < 386 && e.mousePosition.y > 100 && e.mousePosition.y < 330))
+        if (e.type == EventType.MouseDown && e.mousePosition.y > 96 &&
+            !(e.mousePosition.x < 426 && e.mousePosition.y > 100 && e.mousePosition.y < 412))
         {
             var lay = BtnLayout();
             int best = -1; float bestD = 1e9f;
@@ -1390,7 +1481,7 @@ public partial class Game
             e.Use();
         }
         else if (e.type == EventType.MouseUp && btnDragStart != Vector2.zero)
-        { btnDragStart = Vector2.zero; btnDragIdx = -1; SavePrefs(); e.Use(); }
+        { btnDragStart = Vector2.zero; btnDragIdx = -1; e.Use(); } // thả tay chưa lưu: chỉ bấm Lưu mới ghi
         DrawJoystick();
         DrawSkillButtons();
         // vòng trắng quanh nút đang chọn
@@ -1407,45 +1498,69 @@ public partial class Game
             ShadowText(new Rect(b.cx - 90, b.cy - b.r - 44, 180, 34),
                 langEN ? BtnNamesEn[btnSel] : BtnNames[btnSel], St(stMid, 18), Yellow);
         }
-        // ---- panel trái gọn: cỡ chung + cỡ riêng + độ trong suốt ----
-        GlassPanel(new Rect(18, 108, 352, 212));
-        float nv = SliderRow(34, 122, 320, L("Cỡ tất cả", "All size"), btnScale, 104,
-            Mathf.RoundToInt((.75f + btnScale * .55f) * 100) + "%", dark: true);
+        // ---- panel trái: cỡ/vị trí cả cụm + cỡ riêng + trong suốt ----
+        // Ba slider Cỡ nút / trái-phải / cao-thấp dồn hết vào trang
+        // sửa nút này, tab Điều khiển không còn giữ chúng nữa.
+        MenuV2Panel(new Rect(18, 100, 392, 300), "buttons");
+        float nv = SliderCtrl(34, 138, 360, L("Cỡ nút", "Button size"), btnScale, 142,
+            Mathf.RoundToInt((.75f + btnScale * .55f) * 100) + "%");
         if (Mathf.Abs(nv - btnScale) > .001f) { btnScale = nv; prefsDirty = true; }
+        nv = SliderCtrl(34, 182, 360, L("Nút trái ↔ phải", "Buttons X"), btnOffX, 142,
+            btnOffX < .34f ? L("Trái", "Left") : btnOffX > .66f ? L("Phải", "Right") : L("Giữa", "Mid"));
+        if (Mathf.Abs(nv - btnOffX) > .001f) { btnOffX = nv; prefsDirty = true; }
+        nv = SliderCtrl(34, 226, 360, L("Nút cao ↕ thấp", "Buttons Y"), btnOffY, 142,
+            btnOffY < .34f ? L("Cao", "Up") : btnOffY > .66f ? L("Thấp", "Down") : L("Giữa", "Mid"));
+        if (Mathf.Abs(nv - btnOffY) > .001f) { btnOffY = nv; prefsDirty = true; }
         if (btnSel >= 0)
         {
-            nv = SliderRow(34, 172, 320,
+            nv = SliderCtrl(34, 270, 360,
                 L("Cỡ ", "Size ") + (langEN ? BtnNamesEn[btnSel] : BtnNames[btnSel]),
-                btnPerSz[btnSel], 104,
-                Mathf.RoundToInt((.6f + btnPerSz[btnSel] * .8f) * 100) + "%", dark: true);
+                btnPerSz[btnSel], 142,
+                Mathf.RoundToInt((.6f + btnPerSz[btnSel] * .8f) * 100) + "%");
             if (Mathf.Abs(nv - btnPerSz[btnSel]) > .001f) { btnPerSz[btnSel] = nv; prefsDirty = true; }
         }
         else
-            ShadowText(new Rect(34, 172, 320, 38),
+            ShadowText(new Rect(34, 270, 360, 40),
                 L("Chạm 1 nút để chỉnh cỡ riêng", "Tap a button for its own size"),
                 St(stMid, 15, align: TextAnchor.MiddleLeft), CyanLight);
         float transp = Mathf.Clamp01((1f - btnAlpha) / .75f);
-        nv = SliderRow(34, 222, 320, L("Độ trong suốt nút", "Button transparency"), transp, 150,
-            Mathf.RoundToInt(transp * 75f) + "%", dark: true);
+        nv = SliderCtrl(34, 314, 360, L("Độ trong suốt nút", "Button transparency"), transp, 142,
+            Mathf.RoundToInt(transp * 75f) + "%");
         if (Mathf.Abs(nv - transp) > .001f) { btnAlpha = 1f - nv * .75f; prefsDirty = true; }
-        ShadowText(new Rect(34, 272, 320, 34),
+        ShadowText(new Rect(34, 358, 360, 34),
             L("Kéo nút ở vùng trống bên phải", "Drag buttons in the open area"),
             St(stMid, 14, align: TextAnchor.MiddleLeft), CyanLight);
-        if (MenuV2Btn(new Rect(uiW / 2 - 420, UH - 58, 250, 46),
-                btnSel >= 0 ? L("Mặc định nút này", "Reset this button") : L("Mặc định", "Reset"), false, 16))
+        // ---- 3 nút góc phải trên: Mặc định / Lưu / XONG ----
+        float bw = 148, bh = 44, bx = uiW - 18 - bw * 3 - 20;
+        if (MenuV2Btn(new Rect(bx, 14, bw, bh), L("Mặc định", "Reset"), false, 17))
         {
-            if (btnSel >= 0) { btnPerX[btnSel] = 0; btnPerY[btnSel] = 0; btnPerSz[btnSel] = .5f; }
-            else { btnScale = btnOffX = btnOffY = .5f; }
-            SavePrefs();
-        }
-        if (MenuV2Btn(new Rect(uiW / 2 - 150, UH - 58, 250, 46), L("Mặc định hết", "Reset all"), false, 16))
-        {
+            // đặt lại TẤT CẢ về mặc định (vẫn là bản nháp, bấm Lưu mới áp dụng)
             btnScale = btnOffX = btnOffY = .5f; btnAlpha = 1f; btnSel = -1;
-            for (int i = 0; i < 7; i++) { btnPerX[i] = 0; btnPerY[i] = 0; btnPerSz[i] = .5f; }
-            SavePrefs();
+            for (int i = 0; i < 5; i++) { btnPerX[i] = 0; btnPerY[i] = 0; btnPerSz[i] = .5f; }
+            Toast(L("Đã đặt lại mặc định — bấm Lưu để áp dụng", "Reset — tap Save to apply"));
         }
-        if (MenuV2Btn(new Rect(uiW / 2 + 120, UH - 58, 220, 46), L("XONG", "DONE"), true, 20))
+        // Lưu: chưa lưu = vàng/cam (btn_mode_selected như 2 VS 2),
+        // đã lưu = xanh (btn_mode_normal như 1 VS 1), không dấu chấm.
+        bool saveDirty = BtnEditDirty();
+        var saveRect = new Rect(bx + bw + 10, 14, bw, bh);
+        var saveTex = MenuTex(saveDirty ? "btn_mode_selected" : "btn_mode_normal");
+        bool saveHit = saveTex != null
+            ? ImgBtn(saveRect, saveTex, L("Lưu", "Save"), 19)
+            : MenuV2Btn(saveRect, L("Lưu", "Save"), saveDirty, 19);
+        if (saveHit)
+        {
+            CaptureBtnSnap(); // cấu hình mới thành mốc đã lưu
+            prefsDirty = false;
+            SavePrefs();
+            Toast(L("Đã lưu tùy chỉnh nút", "Button layout saved"));
+        }
+        if (MenuV2Btn(new Rect(bx + (bw + 10) * 2, 14, bw, bh), L("XONG", "DONE"), false, 19))
+        {
+            RestoreBtnSnap(); // chưa bấm Lưu thì mọi kéo/chỉnh đều bỏ
+            prefsDirty = false;
+            btnEditSnap = false; btnSel = -1; btnDragStart = Vector2.zero; btnDragIdx = -1;
             btnEdit = false;
+        }
     }
 
     // ===== Panel cài đặt V2: controls PNG đã duyệt =====
@@ -1518,22 +1633,34 @@ public partial class Game
     {
         ShadowText(new Rect(x, y, labelW, 40), label,
             St(stMid, 17, align: TextAnchor.MiddleLeft), Color.white);
-        var track = new Rect(x + labelW + 6, y + 9, w - labelW - 72, 22);
+        // chừa 18px sau nhãn để núm ở đầu rãnh không đè chữ
+        var track = new Rect(x + labelW + 18, y + 9, w - labelW - 90, 22);
+        // Nền tối + viền cyan dưới rãnh bán trong suốt: sân phía sau
+        // không còn xuyên qua, rãnh/phần chạy/num tách rõ khỏi panel.
+        Pill(new Rect(track.x - 2, track.y - 2, track.width + 4, track.height + 4),
+            new Color(.25f, .80f, 1f, .55f));
+        Pill(track, new Color(.01f, .05f, .13f, .98f));
         var tt = MenuTex("slider_track");
         if (tt != null) GUI.DrawTexture(track, tt, ScaleMode.StretchToFill, true);
-        else Pill(track, new Color(.1f, .2f, .4f, .8f));
         if (val > .01f)
         {
             var ft = MenuTex("slider_fill");
             var fr = new Rect(track.x, track.y, track.width * val, track.height);
             if (ft != null) GUI.DrawTextureWithTexCoords(fr, ft, new Rect(0, 0, val, 1));
-            else Pill(fr, BlueHi);
+            // lớp sáng cyan phủ phần đã chạy để đọc vị trí ngay cả khi
+            // texture fill bị nền tối làm chìm
+            Pill(new Rect(fr.x + 3, fr.y + 6, Mathf.Max(0f, fr.width - 6), 10),
+                new Color(.20f, .85f, 1f, .48f));
         }
         float kx = track.x + track.width * val;
+        Circle(new Rect(kx - 19, y + 1, 38, 38), new Color(.01f, .05f, .13f, .92f));
         var kt = MenuTex("slider_knob");
-        if (kt != null) GUI.DrawTexture(new Rect(kx - 16, y + 4, 32, 32), kt);
-        else Circle(new Rect(kx - 13, y + 7, 26, 26), Yellow);
-        ShadowText(new Rect(x + w - 62, y, 62, 40),
+        if (kt != null) GUI.DrawTexture(new Rect(kx - 18, y + 2, 36, 36), kt);
+        else Circle(new Rect(kx - 14, y + 6, 28, 28), Yellow);
+        // giá trị nằm trong pill tối riêng, không lẫn với viền panel
+        GlassPill(new Rect(x + w - 66, y + 5, 66, 30),
+            new Color(.01f, .06f, .15f, .92f), new Color(.25f, .80f, 1f, .45f));
+        ShadowText(new Rect(x + w - 62, y, 58, 40),
             valueText ?? (Mathf.RoundToInt(val * 100) + "%"),
             St(stMid, 16, align: TextAnchor.MiddleRight), GoldSoft);
         var hit = new Rect(track.x - 14, y, track.width + 28, 40);
@@ -1552,13 +1679,11 @@ public partial class Game
         var panelTex = MenuTex("panel_settings");
         var togTex = MenuTex("toggle_on");
         if (panelTex == null || togTex == null) { DrawSettingsOld(); return; }
-        // nền mờ phía sau
-        GUI.color = new Color(.01f, .04f, .10f, .62f);
-        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
-        GUI.color = Color.white;
+        // mở từ menu: nền background menu; trong trận: sân map phủ mờ
+        DrawPanelBackdrop(!settingsFromMatch);
         float pw = Mathf.Min(700f, uiW - 24), px = uiW / 2 - pw / 2;
         var pr = new Rect(px, 10, pw, UH - 20);
-        DrawTex9(pr, panelTex, 76, 76, 62, 46);
+        MenuV2Panel(pr);
         ShadowText(new Rect(px + 70, 22, pw - 140, 44), L("CÀI ĐẶT", "SETTINGS"),
             St(stBig, 28), CyanLight);
         // nút quay lại góc phải trên
@@ -1590,22 +1715,17 @@ public partial class Game
             v = ToggleCtrl(x, y, cw, L("Hiện nút đá / skill", "Show kick buttons"), null, showButtons);
             if (v != showButtons) { showButtons = v; if (!showButtons) swipeMode = true; SavePrefs(); }
             y += row;
-            nv = SliderCtrl(x, y, cw, L("Cỡ nút", "Button size"), btnScale, 170,
-                Mathf.RoundToInt((.75f + btnScale * .55f) * 100) + "%");
-            if (Mathf.Abs(nv - btnScale) > .001f) { btnScale = nv; prefsDirty = true; }
-            y += row;
-            nv = SliderCtrl(x, y, cw, L("Nút trái ↔ phải", "Buttons X"), btnOffX, 170,
-                btnOffX < .34f ? L("Trái", "Left") : btnOffX > .66f ? L("Phải", "Right") : L("Giữa", "Mid"));
-            if (Mathf.Abs(nv - btnOffX) > .001f) { btnOffX = nv; prefsDirty = true; }
-            y += row;
-            nv = SliderCtrl(x, y, cw, L("Nút cao ↕ thấp", "Buttons Y"), btnOffY, 170,
-                btnOffY < .34f ? L("Cao", "Up") : btnOffY > .66f ? L("Thấp", "Down") : L("Giữa", "Mid"));
-            if (Mathf.Abs(nv - btnOffY) > .001f) { btnOffY = nv; prefsDirty = true; }
-            y += row;
-            if (CtrlBtn(new Rect(x + cw / 2 - 120, y, 240, 42),
-                    L("Kéo từng nút", "Drag each button"), "btn_secondary", "btn_secondary_pressed", 16))
+            // Cỡ nút / trái-phải / cao-thấp nằm trong trang sửa nút,
+            // tab này chỉ còn lối vào để gọn.
+            if (CtrlBtn(new Rect(x + cw / 2 - 150, y, 300, 44),
+                    L("Tùy chỉnh nút", "Drag each button"), "btn_primary", "btn_primary_pressed", 17))
                 btnEdit = true;
             y += row;
+            ShadowText(new Rect(x, y - 6, cw, 30),
+                L("Cỡ nút · trái/phải · cao/thấp chỉnh trong trang sửa nút",
+                  "Button size and position are in the button editor"),
+                St(stSmall, 14), CyanLight);
+            y += 30;
             v = ToggleCtrl(x, y, cw, L("Hiện gợi ý trong trận", "Show match hints"), null, ShowHints());
             if (v != ShowHints())
             { PlayerPrefs.SetInt("showHints", v ? 1 : 0); PlayerPrefs.Save(); }
@@ -1698,9 +1818,10 @@ public partial class Game
 
     void DrawSettingsOld()
     {
+        DrawPanelBackdrop(!settingsFromMatch);
         float pw = Mathf.Min(720f, uiW - 24), px = uiW / 2 - pw / 2;
-        WhitePanel(new Rect(px, 24, pw, UH - 36));
-        Text(new Rect(px, 34, pw, 42), L("CÀI ĐẶT", "SETTINGS"), stBig, Navy);
+        MenuV2Panel(new Rect(px, 24, pw, UH - 36));
+        ShadowText(new Rect(px, 34, pw, 42), L("CÀI ĐẶT", "SETTINGS"), stBig, CyanLight);
         string[] tabs = { L("Điều khiển", "Controls"), L("Âm thanh & chung", "Sound & general"),
             L("Hình ảnh", "Display") };
         float cw = Mathf.Min(560f, pw - 68), x = uiW / 2 - cw / 2;
@@ -1725,20 +1846,9 @@ public partial class Game
             v = ToggleRow(x, y, cw, L("Hiện nút đá / skill", "Show kick buttons"), showButtons);
             if (v != showButtons) { showButtons = v; if (!showButtons) swipeMode = true; SavePrefs(); }
             y += row;
-            nv = SliderRow(x, y, cw, L("Cỡ nút", "Button size"), btnScale, 170,
-                Mathf.RoundToInt((.75f + btnScale * .55f) * 100) + "%");
-            if (Mathf.Abs(nv - btnScale) > .001f) { btnScale = nv; prefsDirty = true; }
-            y += row;
-            nv = SliderRow(x, y, cw, L("Nút trái ↔ phải", "Buttons X"), btnOffX, 170,
-                btnOffX < .34f ? L("Trái", "Left") : btnOffX > .66f ? L("Phải", "Right") : L("Giữa", "Mid"));
-            if (Mathf.Abs(nv - btnOffX) > .001f) { btnOffX = nv; prefsDirty = true; }
-            y += row;
-            nv = SliderRow(x, y, cw, L("Nút cao ↕ thấp", "Buttons Y"), btnOffY, 170,
-                btnOffY < .34f ? L("Cao", "Up") : btnOffY > .66f ? L("Thấp", "Down") : L("Giữa", "Mid"));
-            if (Mathf.Abs(nv - btnOffY) > .001f) { btnOffY = nv; prefsDirty = true; }
-            y += row;
-            if (Chip(new Rect(x + cw / 2 - 110, y, 220, 38),
-                    L("Kéo từng nút", "Drag each button"), false, St(stSmall, 15))) btnEdit = true;
+            // như bản V2: cỡ/vị trí nút chỉnh trong trang sửa nút
+            if (Chip(new Rect(x + cw / 2 - 130, y, 260, 40),
+                    L("Tùy chỉnh nút", "Drag each button"), false, St(stSmall, 15))) btnEdit = true;
         }
         else if (setTab == 1)
         {
@@ -1819,10 +1929,8 @@ public partial class Game
     void DrawProfile()
     {
         float pw = 540, px = uiW / 2 - pw / 2;
-        GUI.color = new Color(.01f, .04f, .10f, .45f);
-        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
-        GUI.color = Color.white;
-        GlassPanel(new Rect(px, 84, pw, UH - 150));
+        DrawPanelBackdrop(true); // hồ sơ mở từ menu: nền background menu
+        MenuV2Panel(new Rect(px, 84, pw, UH - 150), "profile");
         if (profileEdit) { DrawProfileEdit(px, pw); return; }
         Circle(new Rect(uiW / 2 - 50, 104, 100, 100), GoldSoft);
         Circle(new Rect(uiW / 2 - 44, 110, 88, 88), Chars[selChar].col);
@@ -2237,13 +2345,9 @@ public partial class Game
             GlassPill(hr, GlassFill, CyanBorder);
             ShadowText(hr, hint, St(stMid, 16), Color.white);
         }
-        DrawSkillFx();
-        // Banner gọn tối đa: lớn chỉ ở điểm quyết định; SIÊU PHẨM bỏ hẳn
-        // (sau cần thì thêm lại); HYPE MAX và banner thường (CHẠM LƯỚI,
-        // COMBO, CHẮN THÉP, BOT ULTI...) chỉ chữ nhỏ thoáng qua dưới bảng
-        // điểm. Pill HIGHLIGHT bỏ (cutscene điểm đã có "PHA BÓNG ĐẸP!").
-        if (bannerT > 0 && banner != "" && banner != "SIÊU PHẨM!" &&
-            Time.unscaledTime - fxStart >= FxDur)
+        // Banner gọn: lớn chỉ ở điểm quyết định; cảnh báo/thông tin thường
+        // chỉ chữ nhỏ thoáng qua dưới bảng điểm. Không chữ/cut-in manga.
+        if (bannerT > 0 && banner != "")
         {
             if (MatchPoint() || phase == "over")
             {
@@ -2405,11 +2509,9 @@ public partial class Game
         {
         ("kick",   uiW - 80,  UH - 80,  58f),
         ("juggle", uiW - 198, UH - 64,  42f),
-        ("spin",   uiW - 272, UH - 128, 36f),
-        ("jump",   uiW - 210, UH - 182, 38f),
-        ("fire",   uiW - 108, UH - 204, 40f),
-        ("rescue", uiW - 300, UH - 212, 34f),
-        ("hero",   uiW - 352, UH - 282, 34f),
+        ("spin",   uiW - 272, UH - 128, 38f),
+        ("rescue", uiW - 210, UH - 190, 38f),
+        ("hero",   uiW - 108, UH - 210, 40f),
         };
         for (int i = 0; i < raw.Length; i++)
         {
@@ -2429,11 +2531,8 @@ public partial class Game
             switch (b.kind)
             {
                 case "kick": SkillBtn(r, "kick", L("ĐÁ", "KICK"), 0, 1, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break;
-                case "juggle":
-                    if (SkillBtn(r, "juggle", ReceiveLabel(), 0, 1, new Color(.15f, .85f, .95f), "skill_frame_cyan") && !btnEdit) PlayerJuggle(); break;
+                case "juggle": SkillBtn(r, "juggle", ReceiveLabel(), 0, 1, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break; // giữ nút chỉnh lực tâng
                 case "spin": SkillBtn(r, "spin", L("XOÁY", "SPIN"), skillCd[0], 6, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break;
-                case "jump": SkillBtn(r, "jump", L("QUÉT", "SWEEP"), skillCd[3], 5, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break;
-                case "fire": SkillBtn(r, "fire", L("MÓC", "HOOK"), skillCd[1], 9, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break;
                 case "rescue":
                     if (SkillBtn(r, "rescue", L("CỨU", "RESCUE"), skillCd[2], 2, new Color(.15f, .85f, .95f), "skill_frame_cyan") && !btnEdit) PlayerSkill(2); break;
                 case "hero":
@@ -2463,33 +2562,37 @@ public partial class Game
     }
     void DrawPause()
     {
-        GUI.color = new Color(.03f, .11f, .20f, .48f);
-        GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
-        GUI.color = Color.white;
+        DrawPanelBackdrop(false); // trong trận: giữ sân map, phủ mờ
         float pw = 400, px = uiW / 2 - pw / 2;
-        var panelTex = MenuTex("panel_settings");
-        bool v2 = panelTex != null;
-        if (v2) DrawTex9(new Rect(px, 116, pw, 322), panelTex, 76, 76, 62, 46);
-        else WhitePanel(new Rect(px, 116, pw, 322));
-        if (v2) ShadowText(new Rect(px, 134, pw, 48), L("TẠM DỪNG", "PAUSED"), stBig, CyanLight);
-        else Text(new Rect(px, 134, pw, 48), L("TẠM DỪNG", "PAUSED"), stBig, Navy);
+        bool v2 = MenuTex("panel_friends_notext") != null;
+        MenuV2Panel(new Rect(px, 116, pw, 322), "pause");
+        ShadowText(new Rect(px, 134, pw, 48), L("TẠM DỪNG", "PAUSED"), stBig, CyanLight);
         bool resumeHit = v2
             ? CtrlBtn(new Rect(px + 56, 196, pw - 112, 58), L("Đá tiếp", "Resume"),
                 "btn_primary", "btn_primary_pressed", 20)
             : OrangeBtn(new Rect(px + 56, 196, pw - 112, 58), L("Đá tiếp", "Resume"), stBtn, "play");
         if (resumeHit) paused = false;
-        bool setHit = v2
-            ? CtrlBtn(new Rect(px + 56, 268, pw - 112, 54), L("Cài đặt", "Settings"),
+        bool lobbyHit = v2
+            ? CtrlBtn(new Rect(px + 56, 268, pw - 112, 54), L("Về phòng chờ", "Back to lobby"),
                 "btn_secondary", "btn_secondary_pressed", 18)
-            : BlueBtn(new Rect(px + 56, 268, pw - 112, 54), L("Cài đặt", "Settings"), stBtnSmall, "gear");
-        if (setHit) { settingsFromMatch = true; screen = Scr.Settings; }
+            : BlueBtn(new Rect(px + 56, 268, pw - 112, 54), L("Về phòng chờ", "Back to lobby"), stBtnSmall, "home");
+        if (lobbyHit)
+        {
+            // về phòng chờ giữ phòng/người chơi như hết trận; khách
+            // online chờ chủ phòng về theo, bot thì mở lại phòng bot
+            paused = false;
+            if (netStarted && !netHost) waitHostLobby = true;
+            BackToRoom();
+        }
         bool menuHit = v2
-            ? CtrlBtn(new Rect(px + 56, 336, pw - 112, 54), L("Về menu", "Main menu"),
+            ? CtrlBtn(new Rect(px + 56, 336, pw - 112, 54), L("Màn hình chính", "Main screen"),
                 "btn_secondary", "btn_secondary_pressed", 18)
-            : GhostBtn(new Rect(px + 56, 336, pw - 112, 54), L("Về menu", "Main menu"));
+            : GhostBtn(new Rect(px + 56, 336, pw - 112, 54), L("Màn hình chính", "Main screen"));
         if (menuHit)
         {
-            paused = false; screen = Scr.Menu;
+            paused = false;
+            if (netStarted) LeaveOnline(); // về màn hình chính là rời phòng
+            screen = Scr.Menu;
             foreach (var p in players) Destroy(p.root);
             players.Clear(); BuildShowcase();
         }
@@ -2515,9 +2618,8 @@ public partial class Game
         GUI.color = new Color(.03f, .11f, .20f, .38f);
         GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
         GUI.color = Color.white;
-        var panelTex = MenuTex("panel_settings");
-        bool v2 = panelTex != null;
-        if (v2) DrawTex9(new Rect(uiW / 2 - 360, 54, 720, 408), panelTex, 76, 76, 62, 46);
+        bool v2 = MenuTex("panel_friends_notext") != null;
+        MenuV2Panel(new Rect(uiW / 2 - 360, 54, 720, 408), "win");
         var ts = new GUIStyle(stLogo) { fontSize = 64 };
         string title = won ? L("CHIẾN THẮNG!", "VICTORY!") : L("THUA RỒI...", "DEFEAT...");
         var tr = new Rect(uiW / 2 - 460, 76, 920, 88);

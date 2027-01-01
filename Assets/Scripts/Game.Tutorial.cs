@@ -115,7 +115,24 @@ public partial class Game
 
         if (tutStep == 4)
         {
-            if (OrangeBtn(new Rect(uiW / 2 - 100, 184, 200, 50), L("VÀO TRẬN", "PLAY"), stBtn))
+            // Phần combo: 5 nút ĐÁ / TÂNG / XOÁY / CỨU / HERO
+            float cw = 640, cx = uiW / 2 - cw / 2;
+            Panel(new Rect(cx, 184, cw, 196), new Color(.04f, .13f, .23f, .92f));
+            Text(new Rect(cx, 192, cw, 28), L("COMBO 5 NÚT", "5-BUTTON COMBOS"), stMid, Yellow);
+            string[] combos = {
+                L("Giữ TÂNG: tâng cao hơn  •  nhấp TÂNG: tâng thấp",
+                  "Hold JUGGLE: higher  •  tap JUGGLE: lower"),
+                L("TÂNG cao + ĐÁ = MÓC trên không",
+                  "High JUGGLE + KICK = aerial HOOK"),
+                L("TÂNG cao + giữ ĐÁ = ĐẬP SÀN",
+                  "High JUGGLE + hold KICK = FLOOR SMASH"),
+                L("TÂNG thấp + XOÁY = xoáy sát lưới",
+                  "Low JUGGLE + SPIN = net spin"),
+                L("CỨU + ĐÁ = phản công  •  XOÁY + ĐÁ = đá cong",
+                  "RESCUE + KICK = counter  •  SPIN + KICK = curve kick") };
+            for (int i = 0; i < combos.Length; i++)
+                Text(new Rect(cx + 24, 228 + i * 28, cw - 48, 26), combos[i], stSmall, Color.white);
+            if (OrangeBtn(new Rect(uiW / 2 - 100, 394, 200, 50), L("VÀO TRẬN", "PLAY"), stBtn))
                 TutFinish();
             return;
         }

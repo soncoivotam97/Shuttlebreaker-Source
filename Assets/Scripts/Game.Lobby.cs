@@ -34,6 +34,7 @@ public partial class Game
             GUI.DrawTexture(new Rect(chip.x + 3, chip.y + 2, chip.height - 4, chip.height - 4),
                 tex, ScaleMode.ScaleToFit, true);
     }
+    int heroPopup = -1, cardPress = -1; float cardPressT; bool cardLongFired;
     bool lobbyInviteOpen; // bấm dấu + ghế trống: mở mời bạn bè
     int lobbyInvitePage;
     string lobbyInviteRoom = ""; // mã phòng lúc mở panel, rời/đổi phòng thì tự đóng
@@ -1183,7 +1184,14 @@ public partial class Game
         {
             var r = new Rect(x0 + i * (cw + gap), y0, cw, chh);
             DrawCharCard2(r, i, i == curChar);
-            if (GUI.Button(r, "", stInvisible))
+            // ấn giữ card: popup chỉ số + ultimate; chạm ngắn: chọn nhân vật
+            var ev = Event.current;
+            if (ev.type == EventType.MouseDown && r.Contains(ev.mousePosition))
+            { cardPress = i; cardPressT = Time.realtimeSinceStartup; cardLongFired = false; }
+            if (cardPress == i && Input.GetMouseButton(0) && !cardLongFired &&
+                Time.realtimeSinceStartup - cardPressT > .45f)
+            { heroPopup = i; cardLongFired = true; }
+            if (GUI.Button(r, "", stInvisible) && !cardLongFired)
             {
                 if (lobbyPickBotChar && canPickBot)
                 {
@@ -1198,6 +1206,34 @@ public partial class Game
                 }
                 netHelloT = 0f;
             }
+            if (ev.type == EventType.MouseUp && cardPress == i) cardPress = -1;
         }
+        if (heroPopup >= 0 && heroPopup < Chars.Length) DrawHeroPopup(heroPopup);
+    }
+    void DrawHeroPopup(int i)
+    {
+        var c = Chars[i];
+        GUI.color = new Color(.01f,.04f,.10f,.62f); GUI.DrawTexture(new Rect(0,0,uiW,UH), texWhite); GUI.color = Color.white;
+        float pw = 460, ph = 330, px = uiW/2-pw/2, py = UH/2-ph/2;
+        GlassPill(new Rect(px,py,pw,ph), new Color(.03f,.13f,.30f,.97f), CyanBorder);
+        var av = MenuTex("avatar_char"+i);
+        if (av != null) GUI.DrawTexture(new Rect(px+24,py+22,92,92), av, ScaleMode.ScaleToFit, true);
+        ShadowText(new Rect(px+128,py+20,pw-150,38), c.name+"  "+c.num, St(stBig,28,align:TextAnchor.MiddleLeft), Color.white);
+        ShadowText(new Rect(px+128,py+58,pw-150,28), c.cls, St(stMid,15,align:TextAnchor.MiddleLeft), CyanLight);
+        string[] labels = { L("Tốc độ","Speed"), L("Nhảy","Jump"), L("Lực","Power"), L("Kiểm soát","Control") };
+        float[] vals = { c.speed, c.jump, c.power, c.control };
+        for (int k=0;k<4;k++)
+        {
+            float y = py+126+k*34;
+            ShadowText(new Rect(px+28,y,120,26), labels[k], St(stMid,15,align:TextAnchor.MiddleLeft), CyanLight);
+            RoundRect(new Rect(px+150,y+5,210,14), new Color(1,1,1,.16f), 7);
+            RoundRect(new Rect(px+150,y+5,210*Mathf.Clamp01(vals[k]/1.3f),14), c.col, 7);
+            ShadowText(new Rect(px+368,y,60,26), Mathf.RoundToInt(vals[k]*100).ToString(), St(stMid,16), GoldSoft);
+        }
+        ShadowText(new Rect(px+28,py+266,pw-56,26), c.passive, St(stMid,14,align:TextAnchor.MiddleLeft), Color.white);
+        ShadowText(new Rect(px+28,py+292,pw-56,26), "ULTIMATE: "+c.hero, St(stMid,15,align:TextAnchor.MiddleLeft), GoldSoft);
+        if (GUI.Button(new Rect(px+pw-48,py+10,38,38), "✕", St(stMid,20))) heroPopup = -1;
+        var ev = Event.current;
+        if (ev.type == EventType.MouseDown && !new Rect(px,py,pw,ph).Contains(ev.mousePosition)) heroPopup = -1;
     }
 }

@@ -1,73 +1,7 @@
 using UnityEngine;
 
-// Hiệu ứng tung chiêu kiểu anime: chớp màn hình, tia tốc độ, dải cut-in tên chiêu.
-public partial class Game
-{
-    const float FxDur = .75f;
-    float fxStart = -10f, fxPower;
-    string fxName = "";
-    Color fxCol;
-    GUIStyle fxStyle;
-
-    void CastFx(string name, Color col, float power)
-    {
-        fxName = name; fxCol = col; fxPower = power;
-        fxStart = Time.unscaledTime;
-        camShake = Mathf.Max(camShake, .12f + .14f * power);
-        // khựng hình ngắn; bỏ qua khi đấu online để không lệch đồng bộ
-        if (selMode != 2)
-        {
-            hitstopT = Mathf.Max(hitstopT, .05f + .07f * power);
-            Time.timeScale = .08f;
-        }
-    }
-
-    void DrawSkillFx()
-    {
-        float t = (Time.unscaledTime - fxStart) / FxDur;
-        if (t >= 1f || Event.current.type != EventType.Repaint) return;
-        var oldColor = GUI.color;
-        var m = GUI.matrix;
-        float fade = 1f - t * t;
-
-        // 1. chớp sáng
-        if (t < .15f)
-        {
-            GUI.color = new Color(1, 1, 1, (1f - t / .15f) * .5f * fxPower);
-            GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
-        }
-
-        // 2. tia tốc độ từ mép vào tâm
-        var c = new Vector2(uiW / 2, UH / 2);
-        for (int i = 0; i < 28; i++)
-        {
-            GUI.matrix = m;
-            GUIUtility.RotateAroundPivot(i * (360f / 28) + (i * 37 % 11), c);
-            float inner = UH * (.42f + (i * 53 % 17) * .012f + t * .2f);
-            GUI.color = new Color(1, 1, 1, fade * .55f * fxPower);
-            GUI.DrawTexture(new Rect(c.x + inner, c.y, uiW, 2 + i % 3 * 2), texWhite);
-        }
-        GUI.matrix = m;
-
-        // 3. dải cut-in trượt ngang (nằm cao, không che cầu)
-        float slideIn = 1f - Mathf.Pow(1f - Mathf.Clamp01(t / .18f), 3f);
-        float slideOut = Mathf.Clamp01((t - .8f) / .2f);
-        float x = (slideIn - 1f) * uiW + slideOut * slideOut * uiW;
-        GUIUtility.RotateAroundPivot(-6f, new Vector2(uiW / 2, UH * .27f));
-        GUI.color = new Color(.02f, .04f, .10f, .85f);
-        GUI.DrawTexture(new Rect(x - 80, UH * .22f, uiW + 160, 76), texWhite);
-        GUI.color = fxCol;
-        GUI.DrawTexture(new Rect(x - 80, UH * .22f - 8, uiW + 160, 8), texWhite);
-        GUI.DrawTexture(new Rect(x - 80, UH * .22f + 76, uiW + 160, 8), texWhite);
-        GUI.color = Color.white;
-        if (fxStyle == null) fxStyle = new GUIStyle(stLogo) { fontSize = 54 };
-        ShadowText(new Rect(x, UH * .22f, uiW, 76), fxName, fxStyle, Color.white);
-
-        GUI.matrix = m;
-        GUI.color = oldColor;
-    }
-}
-
+// Hiệu ứng kỹ năng: vệt chân, tụ lực, hạt quanh cầu và sóng xung kích.
+// Chữ/cut-in manga đã bỏ; hiệu ứng bay quả cầu nằm ở Game.AnimeFx.cs.
 public partial class Game
 {
     Material footTrailMat;
@@ -76,11 +10,11 @@ public partial class Game
     // Gốc được đặt lại mỗi frame nên góc xoay không bị cộng dồn.
     void SkillMotion(Player p)
     {
-        bool fire = p.clip == "fire", spin = p.clip == "spin", jump = p.clip == "jump";
+        bool fire = p.clip == "fire", spin = p.clip == "spin", jump = p.clip == "jump", rescue = p.clip == "rescue" || p.clip == "block";
         Flip(p);
         var foot = p.bones[16];
         var trail = foot.GetComponent<TrailRenderer>();
-        bool on = fire || spin || jump;
+        bool on = fire || spin || jump || rescue;
         if (trail == null)
         {
             if (!on) return;
@@ -93,7 +27,7 @@ public partial class Game
         }
         if (on)
         {
-            Color c = fire ? new Color(1f, .4f, .08f) : spin ? new Color(.25f, .85f, 1f) : new Color(1f, .85f, .2f);
+            Color c = fire ? new Color(1f, .4f, .08f) : spin ? new Color(.25f, .85f, 1f) : rescue ? new Color(.1f, .95f, .72f) : new Color(1f, .85f, .2f);
             trail.startColor = c; trail.endColor = new Color(c.r, c.g, c.b, 0);
         }
         trail.emitting = on;
@@ -109,13 +43,16 @@ public partial class Game
     readonly float[] waveStart = { -9, -9, -9, -9 }, waveSize = new float[4];
     readonly Color[] waveCol = new Color[4];
     int waveNext;
-    string shotFx = "", windKind = "";
-    float shotT, chargeEmit, shotEmit;
+    float chargeEmit;
 
     static Color SkillColor(string kind) =>
+        kind == "slam" ? new Color(1f, .16f, .05f) :
         kind == "fire" ? new Color(1f, .42f, .06f) :
-        kind == "spin" ? new Color(.2f, .85f, 1f) : new Color(1f, .85f, .15f);
-    static bool IsSkill(string kind) => kind == "fire" || kind == "spin" || kind == "jump";
+        kind == "spin" ? new Color(.15f, .82f, 1f) :
+        kind == "juggle" ? new Color(.35f, 1f, .55f) :
+        kind == "rescue" || kind == "block" ? new Color(.08f, .92f, .70f) :
+        new Color(1f, .74f, .18f);
+    static bool IsSkill(string kind) => kind == "fire" || kind == "slam" || kind == "spin" || kind == "jump" || kind == "kick" || kind == "juggle";
 
     void BuildAura()
     {
@@ -134,6 +71,7 @@ public partial class Game
 
     void Spark(Vector3 pos, Vector3 vel, Color col, float size, float life)
     {
+        if (auraPs == null) BuildAura();
         var e = new ParticleSystem.EmitParams
         { position = pos, velocity = vel, startColor = col, startSize = size, startLifetime = life };
         auraPs.Emit(e, 1);
@@ -148,16 +86,17 @@ public partial class Game
 
     void Shockwave(Vector3 pos, Color col, float size)
     {
+        if (waves == null) BuildAura();
         int i = waveNext; waveNext = (waveNext + 1) % waves.Length;
         wavePos[i] = pos; waveCol[i] = col; waveSize[i] = size; waveStart[i] = Time.unscaledTime;
     }
 
     void LateUpdate()
     {
-        if (prefsDirty && !Input.GetMouseButton(0)) { prefsDirty = false; SavePrefs(); }
+        if (prefsDirty && !btnEdit && !Input.GetMouseButton(0)) { prefsDirty = false; SavePrefs(); } // trang tùy chỉnh nút: chỉ nút Lưu mới ghi
         if (screen != Scr.Match || me == null || cutStage >= 0)
         {
-            shotFx = windKind = "";
+            ClearFlightFx();
             if (auraPs != null) { auraPs.Clear(); foreach (var w in waves) w.enabled = false; }
             return;
         }
@@ -179,50 +118,29 @@ public partial class Game
             }
         }
 
-        // 2. lúc chân chạm cầu: zoom giật, nổ tia lửa, sóng xung kích
-        if (pendPlayer == me && IsSkill(pendKind)) windKind = pendKind;
-        else if (windKind != "" && pendPlayer == null)
-        {
-            if (shuttleLive)
-            {
-                shotFx = windKind; shotT = 0;
-                Burst(shuttlePos, SkillColor(shotFx), 45, 4.5f);
-                Shockwave(shuttlePos, SkillColor(shotFx), 1.6f);
-                Shockwave(new Vector3(me.pos.x, .1f, me.pos.z), Color.white, 1.2f);
-                if (cam != null) cam.fieldOfView -= shotFx == "fire" ? 9f : 6f;
-                camShake = Mathf.Max(camShake, .28f);
-            }
-            windKind = "";
-        }
-        if (pendPlayer != null && pendPlayer != me) shotFx = "";   // đối thủ đỡ được
+        // 2. hạt bay theo quả cầu, riêng từng kiểu đá/ultimate
+        UpdateFlightFx(dt);
 
-        // 3. cầu mang lửa / lốc / sét cho tới khi chạm đất
-        if (shotFx != "")
+        // ultimate animation: bóng mờ Gió Lốc, vùng lửa, vòng cứu
+        if (heroBuffT > 0 && HeroTypeOf(selChar) == 0)
         {
-            Color col = SkillColor(shotFx);
-            shotT += dt;
-            shotEmit += dt * 90f;
-            for (; shotEmit >= 1f; shotEmit--)
-            {
-                Vector3 off = Random.insideUnitSphere * .08f, vel = Random.insideUnitSphere * .3f;
-                if (shotFx == "fire") vel += Vector3.up * .9f;
-                else if (shotFx == "spin")
-                    off = new Vector3(Mathf.Cos(shotT * 30f), Mathf.Sin(shotT * 30f), 0) * .24f;
-                else off = Random.insideUnitSphere * .28f;
-                Spark(shuttlePos + off, vel, col, Random.Range(.1f, .22f), .28f);
-            }
-            if (shuttlePos.y <= .2f || !shuttleLive || shotT > 3f)
-            {
-                if (shuttlePos.y <= .3f)
-                {
-                    var ground = new Vector3(shuttlePos.x, .1f, shuttlePos.z);
-                    Burst(ground, col, 60, 3.5f);
-                    Shockwave(ground, col, 2.4f);
-                    camShake = Mathf.Max(camShake, .25f);
-                }
-                shotFx = "";
-            }
+            ghostEmit += dt * 18f;
+            for (; ghostEmit >= 1f; ghostEmit--)
+            { ghostPos[ghostNext] = me.pos; ghostT[ghostNext] = Time.unscaledTime; ghostNext = (ghostNext + 1) % ghostPos.Length;
+              Spark(me.pos + Vector3.up * .7f, -me.moveVec, new Color(.3f,.9f,1f), .32f, .45f); }
         }
+        if (fireZoneT > 0)
+        {
+            Shockwave(new Vector3(fireZonePos.x,.08f,fireZonePos.z), new Color(1f,.35f,.05f), 1.15f);
+            for (int i=0;i<3;i++) Spark(fireZonePos + new Vector3(Random.Range(-1f,1f),.1f,Random.Range(-1f,1f)), Vector3.up*Random.Range(.8f,1.8f), new Color(1f,.4f,.05f), .18f, .5f);
+        }
+        if (rescueRingT > 0)
+        {
+            Shockwave(new Vector3(me.pos.x,.08f,me.pos.z), new Color(.3f,1f,.75f), 1.35f);
+            Spark(me.pos + Vector3.up*.5f, Vector3.up*.6f, new Color(.3f,1f,.75f), .16f, .4f);
+        }
+        if (heroBuffT > 0 && HeroTypeOf(selChar) == 1)
+            Spark(me.pos + Vector3.up * .8f, Vector3.up, new Color(1f,.45f,.15f), .22f, .4f);
 
         for (int i = 0; i < waves.Length; i++)
         {
