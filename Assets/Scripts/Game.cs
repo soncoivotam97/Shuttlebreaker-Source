@@ -56,6 +56,7 @@ public partial class Game : MonoBehaviour
     }
     public static readonly string[] OutfitNames = { "Gốc", "Lễ hội", "Neon" };
     public static readonly string[] ShuttleNames = { "Trắng DB001", "Vàng tươi", "Hồng vàng", "Đỏ rực" };
+    public static readonly string[] ShuttleNamesEn = { "White DB001", "Bright Yellow", "Pink Gold", "Fiery Red" };
     public static readonly string[] DiffNames = { "Dễ", "Thường", "Khó" };
     public static readonly string[] ModeNames = { "1v1 với máy", "2v2 với máy", "Online phòng bạn bè" };
 

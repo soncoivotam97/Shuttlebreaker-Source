@@ -7,8 +7,6 @@ using UnityEngine.Networking;
 public partial class Game
 {
     readonly GameObject[] lobbyModels = new GameObject[4];
-    readonly GameObject[] lobbyPads = new GameObject[4]; // bục 3D pha lê dưới từng ghế
-    readonly Material[] lobbyPadCore = new Material[4];
     readonly Transform[][] lobbyBones = new Transform[4][];
     readonly int[] lobbyChars = new int[4];
     // Động tác idle + kéo xoay từng model trong sảnh
@@ -110,225 +108,15 @@ public partial class Game
                     lobbyChars[i] = want;
                 }
                 PoseLobbyModel(i);
-                UpdateLobbyPad(i);
             }
             yield return null;
         }
         for (int i = 0; i < 4; i++)
         {
             if (lobbyModels[i] != null) Destroy(lobbyModels[i]); lobbyModels[i] = null; lobbyBones[i] = null;
-            if (lobbyPads[i] != null) Destroy(lobbyPads[i]); lobbyPads[i] = null; lobbyPadCore[i] = null;
         }
         CloseLobbyBackdrop();
         lobbyRunning = false;
-    }
-
-    // Bục 3D pha lê mẫu B: đĩa kính tròn mỏng trong suốt, cụm tinh
-    // thể lớn nhiều mặt bao quanh vành (sau cao, trước thấp), lõi
-    // cyan phát sáng dưới mặt đĩa. Không trụ đặc. Vertex color +
-    // Sprites/Default (unlit, alpha) nên kính thấy nền xuyên qua.
-    void UpdateLobbyPad(int i)
-    {
-        if (lobbyPads[i] == null) lobbyPads[i] = BuildLobbyPad(i);
-        var pad = lobbyPads[i];
-        pad.transform.position = SeatWorld(i) + Vector3.down * .14f;
-        pad.transform.rotation = Quaternion.identity; // cụm cao ở sau, không xoay
-        if (lobbyPadCore[i] != null)
-        {
-            float p = .5f + .5f * Mathf.Sin(Time.realtimeSinceStartup * 2.4f + i * 1.7f);
-            lobbyPadCore[i].color = new Color(.40f, .95f, 1f, .50f + .38f * p);
-        }
-    }
-
-    GameObject BuildLobbyPad(int seat)
-    {
-        var verts = new List<Vector3>(); var cols = new List<Color>(); var tris = new List<int>();
-        void Tri(Vector3 a, Vector3 b, Vector3 c, Color col)
-        {
-            int s = verts.Count; verts.Add(a); verts.Add(b); verts.Add(c);
-            cols.Add(col); cols.Add(col); cols.Add(col);
-            tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
-        }
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color col)
-        { Tri(a, b, c, col); Tri(a, c, d, col); }
-        // giả ngẫu nhiên ổn định theo ghế/vị trí để cụm đá không đều máy móc
-        float Rnd(int n) { float x = Mathf.Sin(n * 127.1f + seat * 311.7f) * 43758.5453f; return x - Mathf.Floor(x); }
-
-        const float R = .60f, topY = .14f;
-        var white = new Color(.92f, .99f, 1f, .62f);
-        var ice = new Color(.55f, .88f, 1f, .42f);
-        var deep = new Color(.10f, .45f, .90f, .38f);
-        var pale = new Color(.78f, .96f, 1f, .30f);
-
-        // --- đĩa kính mặt trên: tâm sáng cyan, ra mép trong dần ---
-        const int seg = 48;
-        for (int s = 0; s < seg; s++)
-        {
-            float a0 = s * Mathf.PI * 2 / seg, a1 = (s + 1) * Mathf.PI * 2 / seg;
-            Vector3 P(float a, float r, float y) => new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r);
-            Tri(new Vector3(0, topY, 0), P(a1, R * .55f, topY), P(a0, R * .55f, topY),
-                new Color(.45f, .95f, 1f, .34f));
-            Quad(P(a0, R * .55f, topY), P(a1, R * .55f, topY), P(a1, R, topY), P(a0, R, topY),
-                new Color(.70f, .97f, 1f, .20f));
-            // vành đĩa dày sáng như mép kính cắt
-            Quad(P(a0, R, topY), P(a1, R, topY), P(a1, R * 1.02f, topY - .055f), P(a0, R * 1.02f, topY - .055f),
-                new Color(.80f, .97f, 1f, .55f));
-            // vòng sáng đồng tâm trên mặt đĩa
-            Quad(P(a0, R * .80f, topY + .006f), P(a1, R * .80f, topY + .006f),
-                 P(a1, R * .76f, topY + .006f), P(a0, R * .76f, topY + .006f),
-                new Color(.85f, 1f, 1f, .55f));
-            // bụng đĩa thu vào trong, rất trong
-            Quad(P(a0, R * 1.02f, topY - .055f), P(a1, R * 1.02f, topY - .055f),
-                 P(a1, R * .62f, .015f), P(a0, R * .62f, .015f), pale);
-        }
-
-        // --- một tinh thể: lăng trụ lục giác thuôn + chóp nhọn ---
-        void Crystal(Vector3 baseC, Vector3 dir, float h, float w, float tilt, int seed)
-        {
-            var side = new Vector3(-dir.z, 0, dir.x);
-            var axis = (Vector3.up + dir * tilt).normalized;
-            var tip = baseC + axis * h;
-            var ring0 = new Vector3[6]; var ring1 = new Vector3[6];
-            float rot = Rnd(seed) * Mathf.PI;
-            for (int k = 0; k < 6; k++)
-            {
-                float a = rot + k * Mathf.PI / 3f;
-                var off = (dir * Mathf.Cos(a) + side * Mathf.Sin(a)) * w;
-                ring0[k] = baseC + off;
-                ring1[k] = baseC + axis * (h * .62f) + off * .72f;
-            }
-            var faceCols = new[] { white, ice, pale, deep, ice, white };
-            for (int k = 0; k < 6; k++)
-            {
-                int k2 = (k + 1) % 6;
-                // mặt cắt 3 băng sáng/tối xen kẽ dọc thân tinh thể
-                var prev0 = ring0[k]; var prev1 = ring0[k2];
-                for (int band = 1; band <= 3; band++)
-                {
-                    float f = band / 3f;
-                    var cur0 = Vector3.Lerp(ring0[k], ring1[k], f);
-                    var cur1 = Vector3.Lerp(ring0[k2], ring1[k2], f);
-                    var bc = faceCols[(k + seed + band * 2) % 6];
-                    if (band == 2) bc.a *= .72f; // băng giữa tối hơn, tạo chiều sâu
-                    Quad(prev0, prev1, cur1, cur0, bc);
-                    prev0 = cur0; prev1 = cur1;
-                }
-                // sống sáng dọc cạnh tinh thể
-                Tri(ring0[k], ring1[k], ring0[k] + (ring1[k] - ring0[k]) * .5f + dir * w * .18f,
-                    new Color(.95f, 1f, 1f, .75f));
-                Tri(ring1[k], ring1[k2], tip, faceCols[(k + seed + 2) % 6]);
-                // mặt cắt phụ trên chóp: tam giác sáng nhỏ lệch tâm
-                Tri(Vector3.Lerp(ring1[k], tip, .45f), Vector3.Lerp(ring1[k2], tip, .45f), tip,
-                    new Color(.90f, .99f, 1f, .70f));
-            }
-            // chóp nhỏ phụ mọc lệch bên thân (tinh thể con)
-            if (h > .20f)
-            {
-                var subBase = baseC + axis * (h * .30f) + side * w * .85f;
-                var subTip = subBase + (axis + side * .55f).normalized * (h * .42f);
-                for (int k = 0; k < 4; k++)
-                {
-                    float a = rot + k * Mathf.PI / 2f;
-                    var off = (dir * Mathf.Cos(a) + side * Mathf.Sin(a)) * w * .42f;
-                    float a2 = rot + (k + 1) * Mathf.PI / 2f;
-                    var off2 = (dir * Mathf.Cos(a2) + side * Mathf.Sin(a2)) * w * .42f;
-                    Tri(subBase + off, subBase + off2, subTip,
-                        faceCols[(k + seed + 1) % 6]);
-                }
-            }
-        }
-
-        // --- cụm tinh thể quanh vành: 3 lớp, sau cao trước thấp ---
-        // camera lobby nhìn từ -Z tới nên phía sau là +Z
-        for (int layer = 0; layer < 5; layer++)
-        {
-            int count = layer == 0 ? 18 : layer == 1 ? 14 : layer == 2 ? 11 : layer == 3 ? 9 : 7;
-            float rad = R * (.96f + layer * .13f);
-            for (int s = 0; s < count; s++)
-            {
-                float a = (s + layer * .37f + Rnd(s * 3 + layer * 40) * .5f) * Mathf.PI * 2 / count;
-                var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                float back = .5f + .5f * dir.z;              // 1 = sau, 0 = trước
-                float h = Mathf.Lerp(.13f, .52f, back) * (1f - layer * .11f)
-                        * (.55f + Rnd(s * 7 + layer * 90) * .95f);
-                float w = .045f + Rnd(s * 11 + layer * 60) * .075f;
-                var baseC = dir * rad + Vector3.down * .03f;
-                Crystal(baseC, dir, h, w, .24f + Rnd(s * 13 + layer) * .22f, s * 5 + layer * 31);
-            }
-        }
-        // vài tinh thể nhỏ mọc trên mặt đĩa sát vành sau
-        for (int s = 0; s < 7; s++)
-        {
-            float a = Mathf.PI * (.15f + .7f * s / 6f) + Rnd(s * 17) * .2f; // nửa sau (+Z)
-            var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-            Crystal(dir * R * .94f + Vector3.up * (topY - .05f), dir,
-                .14f + Rnd(s * 19) * .16f, .045f, .30f, 200 + s * 3);
-        }
-
-        // ngọc sáng quanh vành đĩa + hạt sáng lơ lửng quanh cụm pha lê
-        for (int s = 0; s < 24; s++)
-        {
-            float a = s * Mathf.PI * 2 / 24f;
-            var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-            var c = dir * R * 1.01f + Vector3.up * (topY - .02f);
-            float g = .020f + Rnd(s * 23) * .014f;
-            var side = new Vector3(-dir.z, 0, dir.x);
-            Tri(c + Vector3.up * g, c + side * g, c - Vector3.up * g, new Color(.85f, 1f, 1f, .90f));
-            Tri(c + Vector3.up * g, c - Vector3.up * g, c - side * g, new Color(.45f, .90f, 1f, .80f));
-        }
-        for (int s = 0; s < 36; s++)
-        {
-            float a = Rnd(s * 29 + 7) * Mathf.PI * 2;
-            var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-            var c = dir * R * (1.05f + Rnd(s * 31) * .55f)
-                  + Vector3.up * (.10f + Rnd(s * 37) * .55f);
-            float g = .012f + Rnd(s * 41) * .020f;
-            var side = new Vector3(-dir.z, 0, dir.x);
-            var sc = new Color(.90f, 1f, 1f, .55f + Rnd(s * 43) * .40f);
-            Tri(c + Vector3.up * g * 1.8f, c + side * g, c - Vector3.up * g * 1.8f, sc);
-            Tri(c + Vector3.up * g * 1.8f, c - Vector3.up * g * 1.8f, c - side * g, sc);
-            Tri(c + side * g * 1.8f, c - Vector3.up * g, c - side * g * 1.8f, sc);
-            Tri(c + side * g * 1.8f, c - side * g * 1.8f, c + Vector3.up * g, sc);
-        }
-        // mảnh pha lê vỡ nhỏ rải chân cụm
-        for (int s = 0; s < 26; s++)
-        {
-            float a = Rnd(s * 47 + 3) * Mathf.PI * 2;
-            var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-            Crystal(dir * R * (1.25f + Rnd(s * 53) * .45f) + Vector3.down * .04f, dir,
-                .05f + Rnd(s * 59) * .10f, .025f + Rnd(s * 61) * .025f, .55f, 400 + s * 7);
-        }
-
-        var mesh = new Mesh();
-        mesh.vertices = verts.ToArray(); mesh.colors = cols.ToArray();
-        mesh.triangles = tris.ToArray(); mesh.RecalculateNormals(); mesh.RecalculateBounds();
-        var go = new GameObject("LobbyPad" + seat);
-        var mf = go.AddComponent<MeshFilter>(); mf.sharedMesh = mesh;
-        var mr = go.AddComponent<MeshRenderer>();
-        mr.sharedMaterial = new Material(Shader.Find("Sprites/Default"));
-        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        mr.receiveShadows = false;
-        // lõi cyan phát sáng dưới mặt đĩa (đĩa riêng để nhấp sáng)
-        var core = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        Destroy(core.GetComponent<Collider>());
-        core.transform.SetParent(go.transform, false);
-        core.transform.localPosition = new Vector3(0, topY - .035f, 0);
-        core.transform.localScale = new Vector3(.78f, .030f, .78f);
-        var cm = new Material(Shader.Find("Sprites/Default"));
-        core.GetComponent<Renderer>().sharedMaterial = cm;
-        core.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        lobbyPadCore[seat] = cm;
-        // quầng lõi phát sáng lớp ngoài mờ hơn, tạo hào quang quanh đĩa
-        var halo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        Destroy(halo.GetComponent<Collider>());
-        halo.transform.SetParent(go.transform, false);
-        halo.transform.localPosition = new Vector3(0, topY - .055f, 0);
-        halo.transform.localScale = new Vector3(1.05f, .020f, 1.05f);
-        var hm = new Material(Shader.Find("Sprites/Default")) { color = new Color(.35f, .90f, 1f, .20f) };
-        halo.GetComponent<Renderer>().sharedMaterial = hm;
-        halo.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        SetLobbyLayer(go);
-        return go;
     }
 
     // Động tác idle sống động cho model ghế: nhún nhẹ, lắc người,
@@ -352,6 +140,8 @@ public partial class Game
         float bob = Mathf.Abs(Mathf.Sin(t * 2.3f + ph)) * .035f;
         root.transform.position = SeatWorld(i) + Vector3.up * (bob * .5f + jumpY - .04f); // chân chạm bệ
         float sway = Mathf.Sin(t * 1.6f + ph) * 7f; // xoay người nhẹ qua lại
+        // Model dựng facing +Z, camera sảnh ở +Z nhìn -Z nên yaw 0
+        // là quay mặt ra camera (đúng hướng); lobbyYaw chỉ là góc kéo.
         float yaw = sway + lobbyYaw[i];
         root.transform.rotation = Quaternion.Euler(0, yaw, Mathf.Sin(t * 2.3f + ph) * 1.6f);
         var bones = lobbyBones[i];
@@ -423,7 +213,10 @@ public partial class Game
         }
         if (lobbyDragSeat >= 0 && held)
         {
-            lobbyYaw[lobbyDragSeat] += (pos.x - lobbyDragLast.x) * .55f; // kéo ~650px là đủ vòng
+            // Camera nhìn -Z nên +X hiện bên trái màn hình: yaw dương
+            // quay mặt model sang trái. Trừ dx để kéo phải model quay
+            // phải theo ngón tay (trước đây ngược hướng), ~650px/vòng.
+            lobbyYaw[lobbyDragSeat] -= (pos.x - lobbyDragLast.x) * .55f;
             lobbyDragLast = pos;
         }
         else lobbyDragSeat = -1;
@@ -452,24 +245,29 @@ public partial class Game
     // dưới bệ + bóng, không đè lên bệ.
     static Rect SeatPadRect(float cx, float footY, float k)
     {
-        return new Rect(cx - 88 * k, footY - 28, 176 * k, 60 * k);
+        float w = 330 * k, h = w * 637f / 1024f; // tỉ lệ pad_crystal.png
+        return new Rect(cx - w / 2, footY - h * .42f, w, h);
     }
 
     // Bục mẫu B: đá pha lê trong suốt nhiều mặt quanh mặt bục kính,
     // lõi cyan phát sáng từ trong, đổ bóng. Ghế trống dấu + giữ nguyên.
     Rect DrawSeatPad(float cx, float footY, bool empty, float k = 1f)
     {
-        // Bục nay là model 3D (BuildLobbyPad) dưới nhân vật; IMGUI
-        // chỉ còn dấu + ghế trống và vùng bấm. Bảng tên mặt trước
-        // bục vẫn vẽ ở DrawLobbySeats.
+        // Bục PNG pha lê pad_crystal vẽ dưới model (ghế trống cũng
+        // có bục + dấu +), bảng tên nằm dưới bục ở DrawLobbySeats.
         float t = Time.realtimeSinceStartup;
         var pad = SeatPadRect(cx, footY, k);
+        Circle(new Rect(pad.x + pad.width * .14f, pad.yMax - 20 * k, pad.width * .72f, 26 * k),
+            new Color(0, .08f, .20f, .30f)); // bóng đổ dưới bục
+        var tex = MenuTex("pad_crystal");
+        if (tex != null) GUI.DrawTexture(pad, tex, ScaleMode.StretchToFill, true);
+        else Circle(pad, new Color(.05f, .55f, .95f, .45f));
         if (empty)
         {
             float bob = Mathf.Sin(t * 2.6f) * 3f;
-            ShadowText(new Rect(cx - 45, footY - 112 + bob, 90, 76), "+",
+            ShadowText(new Rect(cx - 45, footY - 118 + bob, 90, 76), "+",
                 St(stBig, 72), new Color(.80f, .98f, 1f, 1f));
-            return new Rect(cx - 88 * k, footY - 116, 176 * k, 166);
+            return new Rect(cx - 110 * k, footY - 122, 220 * k, 190 * k + 60);
         }
         return pad;
     }
@@ -645,25 +443,33 @@ public partial class Game
             Text(new Rect(r.x + 30, r.y, 108, 32), seats[i].bot ? "BOT" : (i == 0 ? "★ " : "") + seats[i].name, St(stMid, 14), Navy);
         }
 
-        // bệ ghế: trống có dấu +, ai bấm bệ cũng mở mời bạn bè;
-        // ghế bot ✕ đá bot, ghế khách ✕ đá khách (có xác nhận)
-        for (int i = 1; i < max && view != null; i++)
+        // bục PNG hiện sẵn mọi ghế kể cả ghế trống/ghế ngoài chế độ;
+        // trống có dấu +, ai bấm bệ cũng mở mời bạn bè (ghế ngoài
+        // 1v1 thì host bấm tự chuyển 2v2); ghế bot ✕ đá bot, ghế
+        // khách ✕ đá khách (có xác nhận), nút nằm dưới bục.
+        for (int i = 0; i < 4 && view != null; i++)
         {
             var sp = view.WorldToScreenPoint(SeatWorld(i) + Vector3.up * .15f);
             float cx = sp.x / Screen.width * uiW, y = Mathf.Min((1 - sp.y / Screen.height) * UH, 382);
-            bool empty = i >= seats.Count || SeatEmpty(seats[i]);
-            var padHit = DrawSeatPad(cx, y, empty);
+            bool empty = i >= max || i >= seats.Count || SeatEmpty(seats[i]);
+            float k = i == 3 ? .76f : .60f;
+            var padHit = DrawSeatPad(cx, y, empty, k);
             if (empty)
             {
-                if (GUI.Button(padHit, "", stInvisible)) OpenSeatInvite();
+                if (GUI.Button(padHit, "", stInvisible))
+                {
+                    if (i >= max && netHost) SetDoubles(true);
+                    else OpenSeatInvite();
+                }
                 continue;
             }
-            if (!netHost) continue;
-            else if (seats[i].bot)
+            if (!netHost || i == 0) continue;
+            var pad = SeatPadRect(cx, y, k);
+            if (seats[i].bot)
             {
-                if (RedBtn(new Rect(cx - 22, y + 34, 44, 36), "✕")) KickBot(i);
+                if (RedBtn(new Rect(cx - 22, pad.yMax + 10, 44, 36), "✕")) KickBot(i);
             }
-            else if (RedBtn(new Rect(cx - 22, y + 34, 44, 36), "✕")) AskKickGuest(i);
+            else if (RedBtn(new Rect(cx - 22, pad.yMax + 10, 44, 36), "✕")) AskKickGuest(i);
         }
 
         // đấu đơn: hàng chip chọn nhân vật cho bot đối thủ (ghế 1), nhân vật
@@ -698,11 +504,15 @@ public partial class Game
                 selMap = (selMap + 1) % World.Themes.Length; RebuildMap(); SavePrefs(); netHelloT = 0f;
                 Toast(L("Bản đồ: ", "Map: ") + World.Themes[selMap].name);
             }
-            if (BlueBtn(new Rect(x + 420, 472, 116, 40), ShuttleNames[selShuttle] + " ›", St(stBtn, 13))) { selShuttle = (selShuttle + 1) % ShuttleNames.Length; SavePrefs(); netHelloT = 0f; }
+            if (Chip(new Rect(x + 420, 472, 116, 40), "✓ " + L("Cầu: ", "Shuttle: ") + ShuttleDisplayName() + " ›", true, St(stBtn, 10)))
+            {
+                selShuttle = (selShuttle + 1) % ShuttleNames.Length; SavePrefs(); netHelloT = 0f;
+                Toast(L("Cầu: ", "Shuttle: ") + ShuttleDisplayName());
+            }
             if (BlueBtn(new Rect(x + 542, 472, 118, 40), "Chạm " + (maxTouches == 0 ? "∞" : maxTouches.ToString()) + " ›", St(stBtn, 15)))
             { maxTouches = maxTouches == 3 ? 5 : maxTouches == 5 || maxTouches == 6 ? 0 : 3; SavePrefs(); netHelloT = 0f; }
         }
-        else Text(new Rect(x, 472, w, 40), (netDoubles ? "2 VS 2" : "1 VS 1") + " · " + DiffNames[selDiff] + " · " + World.Themes[selMap].name + " · " + ShuttleNames[selShuttle], St(stMid, 16), Navy);
+        else Text(new Rect(x, 472, w, 40), (netDoubles ? "2 VS 2" : "1 VS 1") + " · " + DiffNames[selDiff] + " · " + World.Themes[selMap].name + " · " + L("Cầu ", "Shuttle ") + ShuttleDisplayName(), St(stMid, 16), Navy);
 
         if (GhostBtn(new Rect(x, 520, 150, 46), "‹ Thoát")) { lobbyInviteOpen = false; LeaveOnline(); screen = Scr.Menu; }
         string last = PlayerPrefs.GetString("lastRoom", "");
@@ -821,10 +631,10 @@ public partial class Game
             bool empty = i >= MaxSeats || i >= seats.Count || SeatEmpty(seats[i]);
             if (empty) continue;
             // Bảng tên lồng vào mặt trước bục pha lê như biển tên gắn
-            // trên bục: đè lên thành trước của bục, không rời xuống dưới.
+            // ở mặt trước bục nhưng hạ thấp dưới mép bục, không che pha lê.
             var pad = SeatPadRect(bx, by, i == 3 ? .76f : .60f);
             float pw = Mathf.Max(112, pad.width * .94f);
-            var r = new Rect(bx - pw / 2, pad.yMax - 20, pw, 30);
+            var r = new Rect(bx - pw / 2, pad.yMax + 10, pw, 30); // thấp dưới mép bục, không che pha lê
             // khung biển: quầng sáng + kính đậm + viền cyan + đinh tán
             Circle(new Rect(r.x - 5, r.y - 4, r.width + 10, r.height + 10),
                 new Color(.20f, .85f, 1f, .22f));
@@ -936,16 +746,27 @@ public partial class Game
             if (BlueBtn(new Rect(px + pw - 36, y + 20, 34, 38), ">", St(stBtn, 20)))
             { selMap = (selMap + 1) % World.Themes.Length; RebuildMap(); SavePrefs(); netHelloT = 0f; }
         }
-        y += 88;
-        // cầu + số chạm: giữ chức năng lobby cũ, nút nhỏ cuối panel
+        y += 84;
+        // cầu + số chạm cuối panel: nhãn rõ trên từng nút (trước chỉ ghi
+        // "Trắng DB001 ›" nên không biết đó là chọn cầu), khách vẫn thấy
+        // tên cầu chủ phòng đã chọn trên nút; đổi cầu có toast xác nhận
         var half = (pw - 40) / 2f;
-        if (BlueBtn(new Rect(px + 16, y, half, 38), ShuttleNames[selShuttle] + " ›", St(stBtn, 13)) && netHost)
-        { selShuttle = (selShuttle + 1) % ShuttleNames.Length; SavePrefs(); netHelloT = 0f; }
-        if (BlueBtn(new Rect(px + 24 + half, y, half, 38),
+        ShadowText(new Rect(px + 16, y, half, 18), L("CẦU ĐANG CHỌN", "SHUTTLE"),
+            St(stSmall, 11), Yellow);
+        ShadowText(new Rect(px + 24 + half, y, half, 18), L("SỐ CHẠM", "TOUCHES"),
+            St(stSmall, 11), Yellow);
+        // chip sel=true (nền cam nhạt, viền trắng, dấu ✓): trạng thái
+        // đang chọn nổi rõ giữa panel tối; bấm để đổi mẫu cầu kế tiếp
+        if (Chip(new Rect(px + 16, y + 18, half, 34), "✓ " + ShuttleDisplayName() + " ›", true, St(stBtn, 11)) && netHost)
+        {
+            selShuttle = (selShuttle + 1) % ShuttleNames.Length; SavePrefs(); netHelloT = 0f;
+            Toast(L("Cầu: ", "Shuttle: ") + ShuttleDisplayName());
+        }
+        if (BlueBtn(new Rect(px + 24 + half, y + 18, half, 34),
                 L("Chạm ", "Touches ") + (maxTouches == 0 ? "∞" : maxTouches.ToString()) + " ›", St(stBtn, 14)) && netHost)
         { maxTouches = maxTouches == 3 ? 5 : maxTouches == 5 || maxTouches == 6 ? 0 : 3; SavePrefs(); netHelloT = 0f; }
         if (!netHost)
-            ShadowText(new Rect(px + 10, y + 42, pw - 20, 24),
+            ShadowText(new Rect(px + 10, y + 53, pw - 20, 18),
                 L("Chủ phòng chọn chế độ/map", "Host picks mode/map"), St(stSmall, 13),
                 new Color(1, 1, 1, .85f));
     }

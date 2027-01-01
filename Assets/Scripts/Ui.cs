@@ -89,6 +89,14 @@ public partial class Game
         Pill(new Rect(r.x + 6, r.y + 3, r.width - 12, r.height * .38f),
             new Color(1, 1, 1, .14f));
     }
+    // Tên mẫu cầu đang chọn theo ngôn ngữ, chỉ hiển thị ở lobby (kẹp
+    // chỉ số, prefs cũ/hot-data lệch không crash). selShuttle đồng bộ
+    // từ chủ phòng qua gói L online nên khách thấy đúng cầu đang chọn.
+    string ShuttleDisplayName()
+    {
+        int i = Mathf.Clamp(selShuttle, 0, ShuttleNames.Length - 1);
+        return langEN ? ShuttleNamesEn[i] : ShuttleNames[i];
+    }
     void Circle(Rect r, Color c)
     {
         GUI.color = c;
@@ -359,7 +367,7 @@ public partial class Game
         var frameTex = frame != null ? MenuTex(frame) : null;
         if (frameTex != null)
         {
-            // khung skill V2 (skill_frame_*): nới 6% cho viền/glow không bị cụt,
+            // khung skill đồng bộ joystick_base (skill_frame_cyan, vòng sound cyan): nới 6% cho viền/glow không bị cụt,
             // vùng bấm + cỡ/vị trí/độ trong suốt vẫn theo r và btnAlpha như cũ
             float ex = r.width * .06f;
             GUI.color = new Color(1, 1, 1, (dim ? .55f : 1f) * ba);
@@ -377,7 +385,7 @@ public partial class Game
             Circle(new Rect(r.x + 3, r.y + 3, r.width - 6, r.height - 6), new Color(tint.r * .55f, tint.g * .55f, tint.b * .55f, (dim ? .35f : .55f) * ba));
             Circle(new Rect(r.x + r.width * .18f, r.y + r.height * .06f, r.width * .64f, r.height * .34f), new Color(1, 1, 1, (dim ? .05f : .18f) * ba));
         }
-        // icon skill V3 (skill_icon_*): biểu tượng trắng bóng kính trong
+        // icon skill (skill_icon_*): biểu tượng cyan bóng kính đồng bộ khung, trong
         // khung tròn chất liệu sound; thiếu asset -> icon cũ như trước
         var it = MenuTex("skill_icon_" + icon) ?? Icon(icon);
         if (it != null)
@@ -885,14 +893,19 @@ public partial class Game
         var barTex = MenuTex("bar_profile");
         if (barTex != null) GUI.DrawTexture(bar, barTex, ScaleMode.StretchToFill, true);
         else Pill(bar, new Color(.04f, .16f, .34f, .88f));
-        var av = new Rect(bar.x + 13, bar.y + 24, 88, 88); // đúng tâm ổ tròn của bar_profile
+        // bar_profile nay chỉ còn thanh panel (đã xóa vòng ổ avatar
+        // khỏi asset), chỉ giữ khung frame_avatar riêng. Tâm khung ở
+        // (68,68) của thanh 348x137; avatar và khung dùng chung tâm
+        // này (trước đây avatar ở (57,68) nên lệch trái 11px).
+        var avCenter = new Vector2(bar.x + 68, bar.y + 68);
+        var av = new Rect(avCenter.x - 52, avCenter.y - 52, 104, 104);
         if (googleAvatarTex != null) DrawCircleAvatar(av, googleAvatarTex);
         else
         {
-            // khách chưa đăng nhập: avatar nhân vật đang chọn trong khung
-            // tròn, không còn vòng trắng chấm xanh
+            // khách chưa đăng nhập: avatar nhân vật đang chọn, cắt tròn
+            // vừa khung như avatar Google
             var charAv = MenuTex("avatar_char" + Mathf.Clamp(selChar, 0, 3));
-            if (charAv != null) GUI.DrawTexture(av, charAv, ScaleMode.StretchToFill, true);
+            if (charAv != null) DrawCircleAvatar(av, charAv);
             else
             {
                 Circle(av, new Color(.10f, .30f, .58f, .95f));
@@ -900,14 +913,18 @@ public partial class Game
                     St(stBig, 34), Color.white);
             }
         }
-        // bar_profile đã có vòng khung sẵn: không đè frame_avatar nữa
-        // (hai vòng lệch tâm, khung thò trái thanh hồ sơ)
-        // tên/Lv dịch phải hẳn khỏi mép khung avatar, căn trong thanh
-        ShadowText(new Rect(bar.x + 148, bar.y + 24, 188, 36), playerName,
+        // Khung avatar vẽ đè đúng tâm ổ tròn, lớn hơn avatar để vòng
+        // khung che mép cắt tròn (lỗ trong của frame_avatar ~68% bề ngang)
+        var frameAv = MenuTex("frame_avatar");
+        if (frameAv != null)
+            GUI.DrawTexture(new Rect(avCenter.x - 70, avCenter.y - 70, 140, 140),
+                frameAv, ScaleMode.StretchToFill, true);
+        // tên/Lv dịch phải hẳn khỏi mép phải khung (bar.x + 138)
+        ShadowText(new Rect(bar.x + 160, bar.y + 24, 176, 36), playerName,
             St(stBig, 25, align: TextAnchor.MiddleLeft), Color.white);
-        ShadowText(new Rect(bar.x + 148, bar.y + 62, 56, 26), "Lv. " + level,
+        ShadowText(new Rect(bar.x + 160, bar.y + 62, 56, 26), "Lv. " + level,
             St(stMid, 18, align: TextAnchor.MiddleLeft), GoldSoft);
-        var xpTrack = new Rect(bar.x + 206, bar.y + 67, 118, 15);
+        var xpTrack = new Rect(bar.x + 220, bar.y + 67, 104, 15);
         Pill(new Rect(xpTrack.x - 1.5f, xpTrack.y - 1.5f,
             xpTrack.width + 3, xpTrack.height + 3), CyanBorder);
         Pill(xpTrack, new Color(1, 1, 1, .22f));
@@ -1915,7 +1932,7 @@ public partial class Game
     // cyan mạnh hơn. Thiếu bất kỳ số nào -> false, caller vẽ chữ cũ.
     bool DrawScoreDigits(Rect r, int score, bool isLeft, int other)
     {
-        string s = score.ToString();
+        string s = score.ToString("00"); // điểm 2 chữ số: 01 thay vì 1
         var texs = new Texture2D[s.Length];
         for (int i = 0; i < s.Length; i++)
         {
@@ -1999,7 +2016,7 @@ public partial class Game
         float zoneW = isLeft ? (uiW / 2 - 88) - zoneX : (avX - 6) - zoneX;
         if (!DrawScoreDigits(new Rect(zoneX, py + 23, zoneW, 62), score, isLeft,
                 isLeft ? scoreAi : scoreMe))
-            ShadowText(new Rect(zoneX, py + 25, zoneW, 56), score.ToString(),
+            ShadowText(new Rect(zoneX, py + 25, zoneW, 56), score.ToString("00"),
                 St(stTitle, 52, align: TextAnchor.MiddleCenter), Color.white);
         if (serveTeam == (isLeft ? 0 : 1))
         {
@@ -2062,8 +2079,8 @@ public partial class Game
         Text(new Rect(px + pw - 158, 14, 150, 22), L("MÁY", "CPU") + " · " + Chars[opp].name, nmL,
             new Color(1, 1, 1, .88f));
         var ptSt = St(stTitle, 40, align: TextAnchor.MiddleCenter);
-        ShadowText(new Rect(px + 28, 34, 110, 46), scoreMe.ToString(), ptSt, Color.white);
-        ShadowText(new Rect(px + pw - 138, 34, 110, 46), scoreAi.ToString(), ptSt, Color.white);
+        ShadowText(new Rect(px + 28, 34, 110, 46), scoreMe.ToString("00"), ptSt, Color.white);
+        ShadowText(new Rect(px + pw - 138, 34, 110, 46), scoreAi.ToString("00"), ptSt, Color.white);
         Text(new Rect(px + 160, 16, 120, 24), L("11 ĐIỂM · CÁCH 2", "TO 11 · WIN BY 2"),
             St(stSmall, 14), Yellow);
         string dots = maxTouches == 0 ? "CHẠM ∞" : "CHẠM " +
@@ -2400,16 +2417,16 @@ public partial class Game
             var r = new Rect(b.cx - b.r, b.cy - b.r, b.r * 2, b.r * 2);
             switch (b.kind)
             {
-                case "kick": SkillBtn(r, "kick", L("ĐÁ", "KICK"), 0, 1, new Color(1f, .48f, .10f), "skill_frame_kick"); break;
+                case "kick": SkillBtn(r, "kick", L("ĐÁ", "KICK"), 0, 1, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break;
                 case "juggle":
                     if (SkillBtn(r, "juggle", ReceiveLabel(), 0, 1, new Color(.15f, .85f, .95f), "skill_frame_cyan") && !btnEdit) PlayerJuggle(); break;
-                case "spin": SkillBtn(r, "spin", L("XOÁY", "SPIN"), skillCd[0], 6, new Color(.65f, .35f, 1f), "skill_frame_purple"); break;
-                case "jump": SkillBtn(r, "jump", L("QUÉT", "SWEEP"), skillCd[3], 5, new Color(.25f, .9f, .45f), "skill_frame_green"); break;
-                case "fire": SkillBtn(r, "fire", L("MÓC", "HOOK"), skillCd[1], 9, new Color(1f, .25f, .15f), "skill_frame_red"); break;
+                case "spin": SkillBtn(r, "spin", L("XOÁY", "SPIN"), skillCd[0], 6, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break;
+                case "jump": SkillBtn(r, "jump", L("QUÉT", "SWEEP"), skillCd[3], 5, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break;
+                case "fire": SkillBtn(r, "fire", L("MÓC", "HOOK"), skillCd[1], 9, new Color(.15f, .85f, .95f), "skill_frame_cyan"); break;
                 case "rescue":
-                    if (SkillBtn(r, "rescue", L("CỨU", "RESCUE"), skillCd[2], 2, new Color(.15f, .55f, 1f), "skill_frame_blue") && !btnEdit) PlayerSkill(2); break;
+                    if (SkillBtn(r, "rescue", L("CỨU", "RESCUE"), skillCd[2], 2, new Color(.15f, .85f, .95f), "skill_frame_cyan") && !btnEdit) PlayerSkill(2); break;
                 case "hero":
-                    if (SkillBtn(r, "shuttle", "HERO", heroCd, 14, new Color(1f, .82f, .12f), "skill_frame_hero") && !btnEdit) PlayerHero(); break;
+                    if (SkillBtn(r, "shuttle", "HERO", heroCd, 14, new Color(.15f, .85f, .95f), "skill_frame_cyan") && !btnEdit) PlayerHero(); break;
             }
         }
     }

@@ -17,8 +17,9 @@ public static class BuildScript
         PlayerSettings.companyName = "DangSon";
         PlayerSettings.productName = "Shuttlebreaker";
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.shuttlebreaker.game");
-        PlayerSettings.bundleVersion = "1.9.0";
-        PlayerSettings.Android.bundleVersionCode = 52;
+        // Không ghi đè bundleVersion/bundleVersionCode ở đây: lấy từ
+        // ProjectSettings.asset để Application.version trong game khớp
+        // bản build (trước đây ép 1.9.0/52 nên menu luôn hiện v1.9.0).
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
         PlayerSettings.allowedAutorotateToPortrait = false;
         PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -92,7 +93,8 @@ public static class BuildScript
         if (string.IsNullOrEmpty(outPath)) outPath = "Build/Shuttlebreaker.apk";
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath)));
         // Fixed test keystore so every CI build has the same signature and installs over the previous build.
-        string ks = Path.GetFullPath("shuttlebreaker-test.keystore");
+        string ks = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "shuttlebreaker-test.keystore"));
+        Debug.Log("KEYSTORE_PATH " + ks + " exists=" + File.Exists(ks));
         if (File.Exists(ks))
         {
             PlayerSettings.Android.useCustomKeystore = true;
@@ -100,7 +102,9 @@ public static class BuildScript
             PlayerSettings.Android.keystorePass = "shuttlebreaker";
             PlayerSettings.Android.keyaliasName = "shuttlebreaker";
             PlayerSettings.Android.keyaliasPass = "shuttlebreaker";
+            Debug.Log("KEYSTORE_APPLIED fixed test keystore");
         }
+        else Debug.LogWarning("KEYSTORE_MISSING fixed test keystore not found, APK will use debug signing");
         var opts = new BuildPlayerOptions
         {
             scenes = new[] { "Assets/Scenes/Main.unity" },
