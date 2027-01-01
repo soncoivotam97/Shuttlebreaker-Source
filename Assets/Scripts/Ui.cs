@@ -885,7 +885,7 @@ public partial class Game
         var barTex = MenuTex("bar_profile");
         if (barTex != null) GUI.DrawTexture(bar, barTex, ScaleMode.StretchToFill, true);
         else Pill(bar, new Color(.04f, .16f, .34f, .88f));
-        var av = new Rect(bar.x + 16, bar.y + 30, 78, 78);
+        var av = new Rect(bar.x + 13, bar.y + 24, 88, 88); // đúng tâm ổ tròn của bar_profile
         if (googleAvatarTex != null) DrawCircleAvatar(av, googleAvatarTex);
         else
         {
@@ -900,14 +900,14 @@ public partial class Game
                     St(stBig, 34), Color.white);
             }
         }
-        var frameAv = MenuTex("frame_avatar");
-        if (frameAv != null) GUI.DrawTexture(new Rect(av.x - 6, av.y - 6, av.width + 12, av.height + 12), frameAv);
+        // bar_profile đã có vòng khung sẵn: không đè frame_avatar nữa
+        // (hai vòng lệch tâm, khung thò trái thanh hồ sơ)
         // tên/Lv dịch phải hẳn khỏi mép khung avatar, căn trong thanh
-        ShadowText(new Rect(bar.x + 132, bar.y + 24, 200, 36), playerName,
+        ShadowText(new Rect(bar.x + 148, bar.y + 24, 188, 36), playerName,
             St(stBig, 25, align: TextAnchor.MiddleLeft), Color.white);
-        ShadowText(new Rect(bar.x + 132, bar.y + 62, 56, 26), "Lv. " + level,
+        ShadowText(new Rect(bar.x + 148, bar.y + 62, 56, 26), "Lv. " + level,
             St(stMid, 18, align: TextAnchor.MiddleLeft), GoldSoft);
-        var xpTrack = new Rect(bar.x + 192, bar.y + 67, 132, 15);
+        var xpTrack = new Rect(bar.x + 206, bar.y + 67, 118, 15);
         Pill(new Rect(xpTrack.x - 1.5f, xpTrack.y - 1.5f,
             xpTrack.width + 3, xpTrack.height + 3), CyanBorder);
         Pill(xpTrack, new Color(1, 1, 1, .22f));
@@ -1667,7 +1667,7 @@ public partial class Game
                 hotStatus == "" ? L("Dữ liệu: gốc trong APK", "Data: bundled") : hotStatus,
                 St(stSmall, 13), new Color(1, 1, 1, .8f));
         ShadowText(new Rect(px, y + 72, pw, 22),
-            "Shuttlebreaker v" + HotStore.AppVersionName,
+            "Shuttlebreaker v" + (string.IsNullOrEmpty(Application.version) ? HotStore.AppVersionName : Application.version),
             St(stSmall, 13), new Color(1, 1, 1, .6f));
     }
 
@@ -1789,7 +1789,7 @@ public partial class Game
             hotStatus == "" ? L("Dữ liệu: gốc trong APK", "Data: bundled") : hotStatus,
             St(stSmall, 13), OrangeDark);
         Text(new Rect(px, y + 72, pw, 24),
-            "Shuttlebreaker v" + HotStore.AppVersionName,
+            "Shuttlebreaker v" + (string.IsNullOrEmpty(Application.version) ? HotStore.AppVersionName : Application.version),
             St(stSmall, 13), Muted);
     }
 
