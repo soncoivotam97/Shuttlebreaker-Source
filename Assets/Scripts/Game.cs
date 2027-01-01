@@ -85,6 +85,7 @@ public partial class Game : MonoBehaviour
     Camera cam; Light sun; GameObject mapRoot, shuttleGo, refRoot, refChair;
     int builtMap = -1; // map đang dựng trong cảnh, để chốt khớp selMap khi vào trận
     Transform[] refBones;
+    int refSignalTeam = -1; float refSignalT, refSignalBlend; // giơ tay chỉ bên ăn điểm
     AudioSource audioSrc, musicSrc, crowdSrc;
     AudioClip musicClip, crowdPointClip, crowdHighlightClip;
     AudioClip[] musicMapClips = new AudioClip[5]; // nhạc riêng từng map (hot: Audio/music-map0..4.mp3)
@@ -632,7 +633,10 @@ public partial class Game : MonoBehaviour
         refChair.transform.rotation = Quaternion.Euler(0, -90, 0);
         var tex = HotStore.LoadTexture("Textures/ref-0");
         refRoot = Glb.BuildCharacter("ref", tex, 1.02f, true, out refBones);
-        refRoot.transform.position = new Vector3(3.35f, 1.76f, 0);
+        // Mặt ghế cao 1.755 (tâm 1.72 + nửa dày .035); xương hông ở .37*1.02
+        // trên gốc model, mông thấp hơn hông ~.085 -> gốc 1.46 thì mông chạm
+        // đúng mặt ghế. Lùi +x .10 cho lưng tựa sát lưng ghế (phía +x).
+        refRoot.transform.position = new Vector3(3.45f, 1.46f, 0);
         refRoot.transform.rotation = Quaternion.Euler(0, -90, 0);
         // whistle in mouth
         var whistle = World.Box(refBones[Glb.BI("head")], new Vector3(0, .055f, .16f),
@@ -922,6 +926,9 @@ public partial class Game : MonoBehaviour
         Time.timeScale = highlight ? .42f : .55f; // slow-mo zoom stage
         bannerCol = team == 0 ? new Color(1f, .85f, .25f) : new Color(1f, .45f, .45f);
         serveTeam = team;
+        // Trọng tài thổi còi + giơ tay chỉ về bên ăn điểm (team 0 phía +z
+        // là tay phải của trọng tài, team 1 phía -z là tay trái).
+        refSignalTeam = team; refSignalT = 1.7f;
         Whistle(why != null && why.Contains("NGOÀI") ? 2 : 1); // ra ngoài: 2 hồi còi
         var scorer = players.Find(p => p.team == team && !p.isMate);
         if (scorer != null) PlayClip(scorer, "celebrate");
@@ -1524,18 +1531,31 @@ public partial class Game : MonoBehaviour
     }
 	private void UpdateReferee(float dt)
 	{
+		// Tín hiệu ăn điểm chạy theo giờ thật để slow-mo highlight/cutscene
+		// không kéo dài động tác giơ tay; tay nâng/hạ mượt theo blend.
+		if (refSignalT > 0f) refSignalT -= Time.unscaledDeltaTime;
+		float target = refSignalT > 0f ? 1f : 0f;
+		refSignalBlend = Mathf.MoveTowards(refSignalBlend, target,
+			Time.unscaledDeltaTime * 4.5f);
+		if (refSignalBlend <= 0f) refSignalTeam = -1;
 		if (refBones != null)
 		{
 			SetBone(refBones, "thL", -82f, 0f, 4f);
 			SetBone(refBones, "thR", -82f, 0f, -4f);
 			SetBone(refBones, "knL", 84f, 0f, 0f);
 			SetBone(refBones, "knR", 84f, 0f, 0f);
-			float num = ((bannerT > 0f) ? (Mathf.Sin(time * 16f) * 26f) : 0f);
-			SetBone(refBones, "shL", -18f, 0f, 14f);
-			SetBone(refBones, "elL", -34f, 0f, 0f);
-			SetBone(refBones, "shR", (bannerT > 0f) ? (-118) : (-18), 0f, -14f - num * 0.3f);
-			SetBone(refBones, "elR", (bannerT > 0f) ? (-12f + num) : (-34f), 0f, 0f);
+			// Giơ tay ngang chỉ về bên thắng: đội 0 (+z) tay phải, đội 1
+			// (-z) tay trái; tay còn lại giữ nguyên tư thế nghỉ.
+			float b = refSignalBlend * refSignalBlend * (3f - 2f * refSignalBlend);
+			float raiseL = refSignalTeam == 1 ? b : 0f;
+			float raiseR = refSignalTeam == 0 ? b : 0f;
+			SetBone(refBones, "shL", -18f - 14f * raiseL, 0f, 14f + 72f * raiseL);
+			SetBone(refBones, "elL", -34f + 28f * raiseL, 0f, 0f);
+			SetBone(refBones, "shR", -18f - 14f * raiseR, 0f, -14f - 72f * raiseR);
+			SetBone(refBones, "elR", -34f + 28f * raiseR, 0f, 0f);
 			float num2 = Mathf.Clamp(shuttlePos.z * 7f, -34f, 34f);
+			if (refSignalTeam >= 0)
+				num2 = Mathf.Lerp(num2, refSignalTeam == 0 ? 30f : -30f, b);
 			SetBone(refBones, "head", 4f, num2, 0f);
 			SetBone(refBones, "chest", 3f, num2 * 0.4f, 0f);
 		}

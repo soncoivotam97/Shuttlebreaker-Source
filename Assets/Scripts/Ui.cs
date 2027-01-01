@@ -2344,9 +2344,6 @@ public partial class Game
             hint = ButtonsOn ? L("Bạn giao cầu — giữ TÂNG rồi bấm ĐÁ!", "Your serve — hold JUGGLE then KICK!")
                              : touchMode == 1 ? L("Bạn giao cầu — chạm giữ tâng cao, vuốt lên đá!", "Your serve — hold to toss high, swipe up to kick!")
                              : L("Bạn giao cầu — bấm ĐÁ QUA!", "Your serve — tap KICK!");
-        else if (aiming)
-            hint = aimAssistOn ? L("Aim assist: hút vào khoảng trống!", "Aim assist: open space!")
-                               : L("Kéo hướng đá — thả đúng lúc cầu cao để ra SIÊU PHẨM!", "Release at peak height for PERFECT!");
         else if (phase == "rally" && ReceiveLabel() == "ĐỠ")
             hint = ButtonsOn ? L("Cầu tới — bấm TÂNG để đỡ!", "Incoming — press JUGGLE to receive!") : L("Cầu tới — chạm nhanh đỡ, vuốt xuống cứu!", "Incoming — tap to receive, swipe down to rescue!");
         if (hint != null && !TutActive && ShowHints())

@@ -51,6 +51,11 @@ public partial class Game
     bool Doubles => selMode == 1 || (selMode == 2 && netDoubles);
     static string F(float v) => v.ToString("F2", CultureInfo.InvariantCulture);
     static float P(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+    // Snapshot gọn: số nguyên phần trăm (123 thay cho 1.23) ngắn hơn ~30%,
+    // gói reliable nhỏ hơn thì ít nghẽn/trễ hơn trên đường relay.
+    static string Q(float v) => Mathf.RoundToInt(v * 100f).ToString(CultureInfo.InvariantCulture);
+    static float U(string s) => P(s) * .01f;
+    Vector3 lastSentPos; float lastSentT;
 
     Player Server(int team)
     {
@@ -107,11 +112,12 @@ public partial class Game
     public void NetCreateRoom()
     {
         const string A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-        netHost = true; netStarted = false; mySeat = 0; netCode = "";
-        for (int i = 0; i < 6; i++) netCode += A[Random.Range(0, A.Length)];
-        // chủ phòng ở múi giờ Nhật (UTC+9) tạo phòng mã J, nơi khác không dùng J đầu mã
-        bool jp = System.TimeZoneInfo.Local.BaseUtcOffset.TotalHours == 9;
-        netCode = (jp ? "J" : netCode[0] == 'J' ? "K" : netCode.Substring(0, 1)) + netCode.Substring(1);
+        netHost = true; netStarted = false; mySeat = 0; netCode = "J";
+        for (int i = 0; i < 5; i++) netCode += A[Random.Range(0, A.Length)];
+        // Mặc định máy chủ Nhật (jp/Tokyo): mã phòng luôn bắt đầu bằng J,
+        // khách đọc mã là vào đúng Tokyo. Trước đây mã ngẫu nhiên nên chỉ
+        // ~1/31 phòng vào Tokyo, còn lại vòng Singapore (asia) làm 2 máy
+        // cùng WiFi ở Nhật ping 115/255ms. Mã cũ không J vẫn vào asia.
         seats.Clear(); seats.Add(new Seat { id = netId, ch = selChar, name = playerName, av = MyAvatarUrl });
         kickedIds.Clear(); kickConfirmId = "";
         hostPingMs = -1; netAlert = ""; netWasConnected = false;
@@ -140,7 +146,14 @@ public partial class Game
         if (netCode == "") return;
         float now = Time.unscaledTime;
         pingT -= Time.unscaledDeltaTime;
-        if (pingT <= 0f) { pingT = 1f; netPingMs = Net.PingMs; }
+        if (pingT <= 0f)
+        {
+            // Lấy mẫu 2 lần/giây và làm mượt EMA: một mẫu vọt do WiFi
+            // không làm ping hiển thị nhảy đỏ oan, ping thật thấp vẫn xanh.
+            pingT = .5f;
+            int raw = Net.PingMs;
+            if (raw >= 0) netPingMs = netPingMs < 0 ? raw : Mathf.RoundToInt(Mathf.Lerp(netPingMs, raw, .35f));
+        }
         // theo dõi mất/nối lại mạng của chính mình để báo rõ, không im lặng
         if (Net.Connected && !netWasConnected)
         {
@@ -211,14 +224,26 @@ public partial class Game
 
         netTimer -= Time.unscaledDeltaTime;
         if (netTimer > 0f || me == null) return;
-        netTimer = 1f / 30f;
-        if (!netHost) { Net.Send("I|" + netId + "|" + F(me.pos.x) + "|" + F(me.pos.z) + "|" + (touched ? 1 : 0)); touched = false; return; }
+        // Rally gửi 30Hz cho mượt; giao cầu/chờ điểm chỉ 15Hz, đỡ nghẽn relay.
+        netTimer = phase == "rally" ? 1f / 30f : 1f / 15f;
+        if (!netHost)
+        {
+            // Đứng yên thì không gửi vị trí liên tục, chỉ heartbeat 4 lần/giây
+            // để chủ phòng biết còn sống; chạm/di chuyển là gửi ngay nhịp này.
+            bool moved = Vector3.Distance(me.pos, lastSentPos) > .01f;
+            if (moved || touched || now - lastSentT > .25f)
+            {
+                Net.Send("I|" + netId + "|" + Q(me.pos.x) + "|" + Q(me.pos.z) + "|" + (touched ? 1 : 0));
+                lastSentPos = me.pos; lastSentT = now;
+            }
+            touched = false; return;
+        }
         var pos = new List<string>();
-        foreach (var p in players) pos.Add(string.Join(",", F(p.pos.x), F(p.pos.z), F(p.jumpY), p.clip, F(p.clipT), p.isAI ? "1" : "0"));
-        Net.Send(string.Join("|", "S", F(shuttlePos.x), F(shuttlePos.y), F(shuttlePos.z),
-            F(shuttleVel.x), F(shuttleVel.y), F(shuttleVel.z), scoreMe.ToString(), scoreAi.ToString(),
+        foreach (var p in players) pos.Add(string.Join(",", Q(p.pos.x), Q(p.pos.z), Q(p.jumpY), p.clip, Q(p.clipT), p.isAI ? "1" : "0"));
+        Net.Send(string.Join("|", "S", Q(shuttlePos.x), Q(shuttlePos.y), Q(shuttlePos.z),
+            Q(shuttleVel.x), Q(shuttleVel.y), Q(shuttleVel.z), scoreMe.ToString(), scoreAi.ToString(),
             phase, serveTeam.ToString(), shuttleLive ? "1" : "0", string.Join(";", pos), touches.ToString(), lastTouchTeam.ToString(), netPingMs.ToString(), setsMe.ToString(), setsAi.ToString(),
-            flightFxKind, flightFxHero.ToString(), F(flightFxPower), flightFxPerfect ? "1" : "0", flightFxSerial.ToString()));
+            flightFxKind, flightFxHero.ToString(), Q(flightFxPower), flightFxPerfect ? "1" : "0", flightFxSerial.ToString()));
     }
 
     void OnNet(string[] a)
@@ -260,7 +285,7 @@ public partial class Game
             if (a[0] == "A" || a.Length > 4 && a[0] == "I" && a[4] == "1") { seats[k].active = now; p.isAI = false; }
             if (a[0] == "I" && a.Length > 3 && !p.isAI)
             {
-                p.pos = new Vector3(m * P(a[2]), 0f, m * P(a[3]));
+                p.pos = new Vector3(m * U(a[2]), 0f, m * U(a[3]));
                 p.moveAmt = Mathf.Lerp(p.moveAmt, .8f, .5f);
             }
             else if (a[0] == "A" && a.Length > 5)
@@ -351,8 +376,8 @@ public partial class Game
             var snap = new Snap
             {
                 t = now,
-                shuttle = new Vector3(m * P(a[1]), P(a[2]), m * P(a[3])),
-                vel = new Vector3(m * P(a[4]), P(a[5]), m * P(a[6])),
+                shuttle = new Vector3(m * U(a[1]), U(a[2]), m * U(a[3])),
+                vel = new Vector3(m * U(a[4]), U(a[5]), m * U(a[6])),
                 pos = new Vector3[players.Count], jumpY = new float[players.Count],
                 moveAmt = new float[players.Count], has = new bool[players.Count]
             };
@@ -389,20 +414,20 @@ public partial class Game
                 // nhân vật của mình: giữ điều khiển local, không qua interpolation;
                 // chỉ theo chủ phòng khi bot đang đánh thay
                 if (i == 0 && (f.Length < 6 || f[5] != "1" || Input.anyKey || Input.touchCount > 0)) continue;
-                var next = new Vector3(m * P(f[0]), 0f, m * P(f[1]));
+                var next = new Vector3(m * U(f[0]), 0f, m * U(f[1]));
                 if (i == 0)
                 {
                     players[i].moveAmt = Vector3.Distance(players[i].pos, next) > .015f ? .8f : 0f;
                     players[i].pos = next;
-                    players[i].jumpY = P(f[2]);
+                    players[i].jumpY = U(f[2]);
                 }
                 else
                 {
-                    snap.has[i] = true; snap.pos[i] = next; snap.jumpY[i] = P(f[2]);
+                    snap.has[i] = true; snap.pos[i] = next; snap.jumpY[i] = U(f[2]);
                     snap.moveAmt[i] = prev != null && i < prev.pos.Length && prev.has[i] &&
                         Vector3.Distance(prev.pos[i], next) > .015f ? .8f : 0f;
                 }
-                float ct = P(f[4]);
+                float ct = U(f[4]);
                 if (f[3] != "" && (players[i].clip != f[3] || ct < players[i].clipT - .2f)) PlayClip(players[i], f[3]);
             }
             // Hiệu ứng bay quả cầu từ chủ phòng (trường phụ, bản cũ không gửi):
@@ -424,7 +449,7 @@ public partial class Game
                     if (!(toucher == me && flightFxKind != "" && flightFxT < .45f))
                     {
                         int fxHero = -1; int.TryParse(a[19], out fxHero);
-                        StartFlightFx(toucher, snap.shuttle, P(a[20]), fxKind, a[21] == "1", fxHero);
+                        StartFlightFx(toucher, snap.shuttle, U(a[20]), fxKind, a[21] == "1", fxHero);
                     }
                 }
             }
@@ -437,7 +462,9 @@ public partial class Game
     {
         // sau điểm/cutscene thì replay và vật lý cục bộ tự lo, không chen vào
         if (snapBuf.Count == 0 || phase == "point" || phase == "over" || cutStage >= 0) return;
-        float renderT = now - .1f;
+        // Trễ render theo ping: ping thấp render sát hiện tại (ít cảm giác lag),
+        // ping cao lùi thêm chút cho interpolation không bị giật.
+        float renderT = now - Mathf.Clamp(.045f + DisplayPingMs * .0002f, .055f, .12f);
         while (snapBuf.Count > 1 && snapBuf[1].t <= renderT) snapBuf.RemoveAt(0);
         var a0 = snapBuf[0];
         if (renderT <= a0.t) { ApplySnap(a0, a0, 0f, true, true); return; }
