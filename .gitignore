@@ -11,3 +11,5 @@ Builds/
 *.jks
 .env
 UserSettings/
+
+!shuttlebreaker-test.keystore

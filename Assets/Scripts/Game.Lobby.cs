@@ -81,8 +81,45 @@ public partial class Game
         lobbyBackdrop.transform.localScale = new Vector3(lobbyBgTex.width * k, lobbyBgTex.height * k, 1);
     }
 
+    // Bục vẽ bằng tấm 3D nằm SAU model, nên model không bao giờ bị bục che
+    // (IMGUI luôn vẽ đè lên 3D nên không vẽ bục bằng GUI được)
+    readonly GameObject[] lobbyPads = new GameObject[4];
+
+    void UpdateLobbyPads()
+    {
+        var tex = MenuTex("pad_crystal");
+        if (lobbyBackdrop == null || tex == null || uiW <= 0) return;
+        for (int i = 0; i < 4; i++)
+        {
+            if (lobbyPads[i] == null)
+            {
+                var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                Destroy(q.GetComponent<Collider>());
+                q.GetComponent<Renderer>().material = new Material(Shader.Find("Unlit/Transparent"));
+                q.layer = LobbyLayer;
+                q.transform.SetParent(cam.transform, false);
+                lobbyPads[i] = q;
+            }
+            lobbyPads[i].GetComponent<Renderer>().material.mainTexture = tex;
+            var foot = cam.WorldToViewportPoint(SeatWorld(i) + Vector3.up * .02f);
+            // cùng khung với SeatPadRect để nút bấm và bảng tên vẫn khớp
+            var r = SeatPadRect(foot.x * uiW, (1 - foot.y) * UH, i == 3 ? .76f : .60f);
+            float depth = foot.z + 1.2f; // lùi sau model (cả khi vung tay, xoay người)
+            var center = new Vector3(r.center.x / uiW, 1 - r.center.y / UH, depth);
+            float h = 2f * depth * Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad);
+            var tr = lobbyPads[i].transform;
+            tr.localPosition = cam.transform.InverseTransformPoint(cam.ViewportToWorldPoint(center));
+            tr.localScale = new Vector3(r.width / uiW * h * cam.aspect, r.height / UH * h, 1);
+        }
+    }
+
     void CloseLobbyBackdrop()
     {
+        for (int i = 0; i < 4; i++)
+        {
+            if (lobbyPads[i] != null) Destroy(lobbyPads[i]);
+            lobbyPads[i] = null;
+        }
         lobbyBgTex = null;
         if (lobbyBackdrop == null) return;
         if (cam != null) cam.cullingMask = lobbyOldMask;
@@ -106,6 +143,7 @@ public partial class Game
         while (screen == Scr.Online)
         {
             UpdateLobbyBackdrop();
+            UpdateLobbyPads();
             UpdateLobbyDrag();
             for (int i = 0; i < 4; i++)
             {
@@ -150,12 +188,7 @@ public partial class Game
             else jumpY = Mathf.Sin(lobbyJumpT[i] * Mathf.PI) * .10f;
         }
         float bob = Mathf.Abs(Mathf.Sin(t * 2.3f + ph)) * .02f;
-        // Hạ model -.15 (trước -.04): bục PNG vẽ IMGUI đè lên model
-        // nên chân ở tâm đĩa bị đĩa che, nhìn như lơ lửng sau bục;
-        // hạ xuống cho ống chân chạm mặt đĩa pha lê, hết cảm giác
-        // đứng lơ lửng trên bục như ảnh chụp thật. Nhảy/bob cũng
-        // giảm biên độ để chân không rời bục quá xa.
-        root.transform.position = SeatWorld(i) + Vector3.up * (bob * .5f + jumpY - .15f);
+        root.transform.position = SeatWorld(i) + Vector3.up * (bob * .5f + jumpY); // chân đặt đúng tâm đĩa bục
         float sway = Mathf.Sin(t * 1.6f + ph) * 7f; // xoay người nhẹ qua lại
         // Model dựng facing +Z, camera sảnh ở +Z nhìn -Z nên yaw 0
         // là quay mặt ra camera (đúng hướng); lobbyYaw chỉ là góc kéo.
@@ -281,7 +314,11 @@ public partial class Game
         Circle(new Rect(pad.x + pad.width * .14f, pad.yMax - 11 * k, pad.width * .72f, 15 * k),
             new Color(0, .08f, .20f, .30f)); // bóng đổ dưới bục
         var tex = MenuTex("pad_crystal");
-        if (tex != null) GUI.DrawTexture(pad, tex, ScaleMode.StretchToFill, true);
+        if (tex != null)
+        {
+            // sảnh mới đã có bục 3D phía sau model, chỉ lobby cũ vẽ bằng GUI
+            if (lobbyPads[0] == null) GUI.DrawTexture(pad, tex, ScaleMode.StretchToFill, true);
+        }
         else Circle(pad, new Color(.05f, .55f, .95f, .45f));
         if (empty)
         {
