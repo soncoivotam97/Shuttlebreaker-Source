@@ -240,7 +240,7 @@ public class NetRpc : SimulationBehaviour
     {
         if (!Net.IsCurrent(runner)) return;
         Net.Enqueue("I|" + id + "|" + Q(x) + "|" + Q(z) + "|" + (touched ? 1 : 0) +
-                    "|" + inputSeq + "|" + Q(vx) + "|" + Q(vz));
+                    "|" + inputSeq + "|" + Q(vx) + "|" + Q(vz) + "|rpc");
     }
 
     [Rpc(Channel = RpcChannel.Unreliable, InvokeLocal = false, TickAligned = false)]
@@ -267,6 +267,6 @@ public class NetRpc : SimulationBehaviour
             phase, serveTeam.ToString(), live ? "1" : "0", string.Join(";", pos),
             touches.ToString(), lastTouchTeam.ToString(), pingMs.ToString(),
             setsMe.ToString(), setsAi.ToString(), fxKind ?? "", fxHero.ToString(),
-            Q(fxPower), fxPerfect ? "1" : "0", fxSerial.ToString(), snapSeq.ToString()));
+            Q(fxPower), fxPerfect ? "1" : "0", fxSerial.ToString(), snapSeq.ToString(), "rpc"));
     }
 }

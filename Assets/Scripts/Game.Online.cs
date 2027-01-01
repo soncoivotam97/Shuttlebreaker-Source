@@ -6,7 +6,12 @@ using UnityEngine;
 // Ghế: 0 = chủ phòng, 1 = đối thủ chính, 2 = đồng đội chủ phòng, 3 = đồng đội đối thủ.
 public partial class Game
 {
-    class Seat { public string id; public int ch; public string name = "", av = ""; public float seen, active; public bool bot; public int pref; public bool rpc; }
+    class Seat { public string id; public int ch; public string name = "", av = ""; public float seen, active; public bool bot; public int pref; public bool rpc; public int ping = -1;
+        // Ack snapshot RPC: khách báo seq snapshot RPC mới nhất đã nhận
+        // qua gói H. Chưa có ack tươi thì chủ phòng gửi snapshot reliable
+        // targeted + thăm dò RPC 1Hz, tránh cảnh RPC không tới mà khách
+        // kẹt trạng thái giao cầu/tỉ số cũ suốt trận.
+        public int rpcAckSeq = -1; public float rpcAckAt = -99f, rpcProbeAt = -99f, relAt = -99f; }
     readonly List<Seat> seats = new List<Seat>();
     // Ghế trống trong lobby host có thể là Seat rỗng (id="") để bot đặt
     // đúng ghế được bấm; gói L chỉ gửi ghế có người/bot nên bản cũ và
@@ -57,8 +62,10 @@ public partial class Game
     static float U(string s) => P(s) * .01f;
     Vector3 lastSentPos, lastSentVel; float lastSentT; int snapSeq, lastSnapSeq=-1; float inputTimer;
     int hostPref; bool hostRpc; // PlayerRef + khả năng RPC unreliable của chủ phòng (từ gói L)
+    int lastRpcSnapSeq = -1; // snapshot RPC mới nhất máy khách đã nhận (ack qua gói H)
+    int hostInputAckSeq = -1; float hostInputAckAt = -99f, inputProbeAt = -99f; // ack input RPC từ gói L
     readonly List<string> netPending = new List<string>();
-    readonly float[] snapPlayerData = new float[20]; readonly string[] snapClips = new string[4]; readonly Dictionary<string,int> lastInputSeq=new Dictionary<string,int>(); readonly Dictionary<string,Vector3> guestVel=new Dictionary<string,Vector3>();
+    readonly float[] snapPlayerData = new float[20]; readonly string[] snapClips = new string[4]; readonly Dictionary<string,int> lastInputSeq=new Dictionary<string,int>(); readonly Dictionary<string,int> lastRpcInputSeq=new Dictionary<string,int>(); readonly Dictionary<string,Vector3> guestVel=new Dictionary<string,Vector3>();
 
     Player Server(int team)
     {
@@ -74,6 +81,13 @@ public partial class Game
         if (!soft) stamina = Mathf.Max(0, stamina - (kind == "fire" || kind == "jump" ? .13f : kind == "spin" ? .08f : .04f));
         AddHype(kind == "juggle" ? 3 : 7, false);
         energy = Mathf.Clamp01(energy + .08f);
+    }
+    // Hành động khách (A) vẫn reliable để không mất cú đá, nhưng gửi thẳng
+    // tới chủ phòng thay vì broadcast cả phòng (2v2 đỡ nhân gói qua relay).
+    void GuestSendAction(string payload)
+    {
+        if (hostPref > 0) Net.SendReliableTo(hostPref, payload);
+        else Net.Send(payload);
     }
     void OpenOnline() { selMode = 2; netStarted = false; netStatus = ""; seats.Clear(); screen = Scr.Online; if (!lobbyRunning) StartCoroutine(LobbyModels()); }
     bool waitHostLobby; // khách đã về phòng chờ, chờ chủ phòng về theo
@@ -169,11 +183,11 @@ public partial class Game
         {
             if (done >= 8 && (done & 7) == 0 && Time.realtimeSinceStartup > budgetEnd) break;
             string m = netPending[done]; int at = done; done++;
-            if (m.StartsWith("S|") && lastSnapAt > at) continue;
+            if (m.StartsWith("S|") && lastSnapAt > at) { NoteRpcAck(m); continue; }
             if (m.StartsWith("I|"))
             {
                 int cut = m.IndexOf('|', 2);
-                if (cut > 2 && lastInputAt.TryGetValue(m.Substring(2, cut - 2), out int li) && li > at) continue;
+                if (cut > 2 && lastInputAt.TryGetValue(m.Substring(2, cut - 2), out int li) && li > at) { NoteRpcAck(m); continue; }
             }
             try { OnNet(m.Split('|')); }
             catch (System.Exception e) { Debug.Log("Gói mạng lỗi: " + e.Message); }
@@ -216,10 +230,12 @@ public partial class Game
                         { seats.RemoveAt(i); if (seats.Count < MaxSeats) seats.Add(EmptySeat()); }
                 var list = new List<string>();
                 foreach (var s in seats) if (!SeatEmpty(s)) list.Add(s.id + "," + s.ch + "," + (s.bot ? 1 : 0) + "," + System.Uri.EscapeDataString(s.name) + "," + System.Uri.EscapeDataString(s.av));
+                var acks = new List<string>();
+                foreach (var kv in lastRpcInputSeq) acks.Add(kv.Key + ":" + kv.Value);
                 Net.Send("L|" + (netStarted ? 1 : 0) + "|" + (netDoubles ? 1 : 0) + "|" + selMap + "|" +
-                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle + "|" + netPingMs + "|" + bestOf + "|" + Net.LocalPlayerRaw + "|1");
+                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle + "|" + netPingMs + "|" + bestOf + "|" + Net.LocalPlayerRaw + "|1|" + string.Join(";", acks));
             }
-            else Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(MyAvatarUrl) + "|" + Net.LocalPlayerRaw + "|1"); // gửi cả trong trận để chủ phòng cập nhật PlayerRef sau reconnect
+            else Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(MyAvatarUrl) + "|" + Net.LocalPlayerRaw + "|1|" + netPingMs + "|" + lastRpcSnapSeq); // gửi cả trong trận: cập nhật PlayerRef sau reconnect + ack snapshot RPC
         }
         if (!netStarted)
         {
@@ -261,29 +277,41 @@ public partial class Game
         if (me == null) return;
         if (!netHost)
         {
-            // Input khách 20Hz khi di chuyển/chạm qua RPC unreliable targeted
+            // Input khách 30Hz khi di chuyển/chạm qua RPC unreliable targeted
             // chỉ tới chủ phòng; đứng yên chỉ heartbeat 4 lần/giây. Chủ phòng
             // bản cũ (chưa báo RPC trong gói L) thì lui về reliable như trước.
             inputTimer -= Time.unscaledDeltaTime;
             if (inputTimer > 0f) return;
-            inputTimer = 1f / 20f;
+            inputTimer = 1f / 30f;
             bool moved = Vector3.Distance(me.pos, lastSentPos) > .01f;
             if (moved || touched || now - lastSentT > .25f)
             {
                 Vector3 vel = now > lastSentT ? (me.pos - lastSentPos) / Mathf.Max(.001f, now - lastSentT) : Vector3.zero;
                 vel = Vector3.ClampMagnitude(vel, 8f);
                 int iseq = ++snapSeq;
-                if (!hostRpc || !Net.SendInputRpc(hostPref, netId, me.pos.x, me.pos.z, touched, iseq, vel.x, vel.z))
+                // Chỉ tin RPC input khi chủ phòng ack tươi qua gói L; chưa
+                // ack thì reliable + thăm dò RPC 1Hz như snapshot.
+                bool rpcFresh = hostRpc && now - hostInputAckAt < 2.5f && iseq - hostInputAckSeq < 120;
+                if (!rpcFresh) inputTimer = 1f / 20f;
+                if (!rpcFresh || !Net.SendInputRpc(hostPref, netId, me.pos.x, me.pos.z, touched, iseq, vel.x, vel.z))
+                {
+                    if (hostRpc && now - inputProbeAt > 1f)
+                    {
+                        inputProbeAt = now;
+                        Net.SendInputRpc(hostPref, netId, me.pos.x, me.pos.z, touched, iseq, vel.x, vel.z);
+                    }
                     Net.Send("I|" + netId + "|" + Q(me.pos.x) + "|" + Q(me.pos.z) + "|" + (touched ? 1 : 0) + "|" + iseq + "|" + Q(vel.x) + "|" + Q(vel.z));
+                }
                 lastSentPos = me.pos; lastSentVel = vel; lastSentT = now;
             }
             touched = false; return;
         }
-        // Snapshot chủ phòng: rally 20Hz, giao cầu/chờ điểm 8Hz, đỡ nghẽn
+        // Snapshot chủ phòng: rally 30Hz, giao cầu/chờ điểm 15Hz qua RPC
+        // unreliable targeted (gói nhỏ, không còn nghẽn reliable như trước),
         // relay mà interpolation phía khách vẫn mượt.
         netTimer -= Time.unscaledDeltaTime;
         if (netTimer > 0f) return;
-        netTimer = phase == "rally" ? 1f / 20f : 1f / 8f;
+        netTimer = phase == "rally" ? 1f / 30f : 1f / 15f;
         int sseq = ++snapSeq;
         int pn = Mathf.Min(players.Count, 4);
         for (int i = 0; i < pn; i++)
@@ -298,12 +326,28 @@ public partial class Game
         {
             var s = seats[i];
             if (SeatEmpty(s) || s.bot) continue;
-            if (s.rpc && Net.SendSnapshotRpc(s.pref, sseq, shuttlePos, shuttleVel, scoreMe, scoreAi,
+            // Chỉ tin đường RPC khi khách đã ack snapshot RPC tươi (gói H
+            // 1Hz báo seq mới nhất). Chưa ack/ack cũ >2,5s: gửi snapshot
+            // reliable targeted như trước và thăm dò RPC 1Hz; ack tươi trở
+            // lại thì quay về RPC unreliable. Video v1.14.0 cho thấy RPC
+            // có thể không tới mà không báo lỗi, khách kẹt giao cầu cả trận.
+            bool rpcFresh = s.rpc && now - s.rpcAckAt < 2.5f && sseq - s.rpcAckSeq < 120;
+            if (rpcFresh && Net.SendSnapshotRpc(s.pref, sseq, shuttlePos, shuttleVel, scoreMe, scoreAi,
                     NetRpc.PhaseCode(phase), serveTeam, shuttleLive, touches, lastTouchTeam,
                     netPingMs, setsMe, setsAi, flightFxKind, flightFxHero, flightFxPower,
                     flightFxPerfect, flightFxSerial, pn, snapPlayerData, snapClips)) continue;
-            // Khách bản cũ: reliable tới đúng PlayerRef nếu đã biết, chưa
-            // biết thì broadcast một lần (khách mới bỏ bản trùng theo seq).
+            if (s.rpc && now - s.rpcProbeAt > 1f)
+            {
+                s.rpcProbeAt = now;
+                Net.SendSnapshotRpc(s.pref, sseq, shuttlePos, shuttleVel, scoreMe, scoreAi,
+                    NetRpc.PhaseCode(phase), serveTeam, shuttleLive, touches, lastTouchTeam,
+                    netPingMs, setsMe, setsAi, flightFxKind, flightFxHero, flightFxPower,
+                    flightFxPerfect, flightFxSerial, pn, snapPlayerData, snapClips);
+            }
+            // Reliable tới đúng PlayerRef nếu đã biết, chưa biết thì
+            // broadcast một lần (khách mới bỏ bản trùng theo seq).
+            if (now - s.relAt < .045f) continue; // reliable dồn 30Hz dễ nghẽn relay
+            s.relAt = now;
             if (fallback == null)
             {
                 var pos = new List<string>();
@@ -317,6 +361,33 @@ public partial class Game
             else broadcastFallback = true;
         }
         if (broadcastFallback) Net.Send(fallback);
+    }
+
+    // Gói RPC bị bỏ khỏi hàng chờ (đã có bản mới hơn) vẫn phải tính ack,
+    // nếu không đường RPC có thể không bao giờ được nhận lại.
+    void NoteRpcAck(string m)
+    {
+        if (!m.EndsWith("|rpc")) return;
+        var f = m.Split('|');
+        if (f[0] == "S" && f.Length > 24 && int.TryParse(f[23], out int sn)) { if (sn > lastRpcSnapSeq) lastRpcSnapSeq = sn; }
+        else if (f[0] == "I" && f.Length > 8 && int.TryParse(f[5], out int isq) &&
+                 (!lastRpcInputSeq.TryGetValue(f[1], out int oldAck) || isq > oldAck)) lastRpcInputSeq[f[1]] = isq;
+    }
+
+    // Bù trễ chạm cầu cho khách: khách bấm dựa trên hình đã cũ ~nửa ping
+    // khứ hồi, chủ phòng xét trên trạng thái mới hơn nên hay hụt oan.
+    // Nới tầm chạm/độ cao theo ping khách (tối đa +0.45m), vẫn giữ phía sân.
+    bool CanPlayerTouchLag(Player p, string kind, int guestPing)
+    {
+        if (phase != "rally" || !shuttleLive || p == null || guestPing <= 120) return false;
+        float extra = Mathf.Clamp((guestPing - 120) * .0015f, 0f, .45f);
+        if (p.team == 0 && shuttlePos.z < -.55f - extra) return false;
+        if (p.team == 1 && shuttlePos.z > .55f + extra) return false;
+        float maxY = (kind == "receive" || kind == "chest" ? 1.58f :
+                     kind == "juggle" ? 1.72f :
+                     kind == "jump" || kind == "fire" || kind == "slam" ? 2.15f : 1.90f) + extra;
+        return TouchDistance(p) <= TouchRadius(p, kind) + extra &&
+               shuttlePos.y >= .05f && shuttlePos.y <= maxY;
     }
 
     void OnNet(string[] a)
@@ -333,7 +404,8 @@ public partial class Game
                 int ch = Mathf.Clamp(int.Parse(a[2]), 0, Chars.Length - 1);
                 string nm = a.Length > 3 ? System.Uri.UnescapeDataString(a[3]) : "", pic = a.Length > 4 ? System.Uri.UnescapeDataString(a[4]) : "";
                 int pref = 0; bool rpc = a.Length > 6 && a[6] == "1" && int.TryParse(a[5], out pref) && pref > 0;
-                if (k >= 0) { seats[k].ch = ch; seats[k].name = nm; seats[k].av = pic; if (rpc) { seats[k].pref = pref; seats[k].rpc = true; } }
+                if (k >= 0) { seats[k].ch = ch; seats[k].name = nm; seats[k].av = pic; if (rpc) { seats[k].pref = pref; seats[k].rpc = true; } if (a.Length > 7 && int.TryParse(a[7], out int gp)) seats[k].ping = gp;
+                    if (a.Length > 8 && int.TryParse(a[8], out int ack) && ack > seats[k].rpcAckSeq) { seats[k].rpcAckSeq = ack; seats[k].rpcAckAt = now; } }
                 else if (netStarted) return; // trong trận không xếp ghế mới, chỉ cập nhật PlayerRef ở trên
                 else
                 {
@@ -362,14 +434,19 @@ public partial class Game
             {
                 if (a.Length > 5 && int.TryParse(a[5], out int iseq))
                 {
+                    if (a.Length > 8 && a[8] == "rpc" &&
+                        (!lastRpcInputSeq.TryGetValue(a[1], out int oldAck) || iseq > oldAck)) lastRpcInputSeq[a[1]] = iseq;
                     if (lastInputSeq.TryGetValue(a[1], out int old) && iseq <= old) return;
                     lastInputSeq[a[1]] = iseq;
                 }
                 Vector3 gp = new Vector3(m * U(a[2]), 0f, m * U(a[3]));
                 Vector3 gv = a.Length > 7 ? new Vector3(m * U(a[6]), 0f, m * U(a[7])) : Vector3.zero;
                 guestVel[a[1]] = gv;
-                // Dự đoán tới hiện tại theo nửa ping khách, bù trễ đường truyền.
-                float ahead = Mathf.Clamp(DisplayPingMs * .0005f, 0f, .12f);
+                // Dự đoán tới hiện tại: tuổi gói input = nửa (ping khách +
+                // ping chủ) qua relay. Trước đây chỉ lấy nửa ping chủ nên
+                // thiếu ~95ms ở ping khách 320ms, khách luôn bị thấy chậm.
+                int guestPing = seats[k].ping > 0 ? seats[k].ping : DisplayPingMs;
+                float ahead = Mathf.Clamp((guestPing + Mathf.Max(0, netPingMs)) * .0005f, 0f, .20f);
                 p.pos = gp + gv * ahead;
                 p.moveAmt = Mathf.Lerp(p.moveAmt, gv.sqrMagnitude > .04f ? .8f : 0f, .5f);
             }
@@ -396,7 +473,7 @@ public partial class Game
                 {
                     if (serveTeam == p.team && p == Server(p.team)) DoKick(p, target, Mathf.Max(power, .45f), "serve", fxHero, fxKind);
                 }
-                else if (CanPlayerTouch(p, kind))
+                else if (CanPlayerTouch(p, kind) || CanPlayerTouchLag(p, kind, seats[k].ping))
                 {
                     bool soft = kind == "juggle" || kind == "receive" || kind == "chest";
                     if (kind == "jump" || kind == "fire" || kind == "slam") p.jumpV = 4.2f;
@@ -422,6 +499,13 @@ public partial class Game
         {
             hostSeen = now;
             if (a.Length > 11 && a[11] == "1" && int.TryParse(a[10], out int hp) && hp > 0) { hostPref = hp; hostRpc = true; }
+            if (a.Length > 12)
+                foreach (var item in a[12].Split(';'))
+                {
+                    var f = item.Split(':');
+                    if (f.Length == 2 && f[0] == netId && int.TryParse(f[1], out int ack) && ack > hostInputAckSeq)
+                    { hostInputAckSeq = ack; hostInputAckAt = now; }
+                }
             // đồng bộ map kể cả khi gói L tới sau lúc trận đã bắt đầu
             int map = Mathf.Clamp(int.Parse(a[3]), 0, World.Themes.Length - 1);
             if (map != selMap) { selMap = map; RebuildMap(); }
@@ -457,6 +541,7 @@ public partial class Game
         {
             if (a.Length > 23 && int.TryParse(a[23], out int sseq))
             {
+                if (a.Length > 24 && a[24] == "rpc" && sseq > lastRpcSnapSeq) lastRpcSnapSeq = sseq;
                 if (sseq <= lastSnapSeq) return;
                 lastSnapSeq = sseq;
             }
@@ -553,26 +638,53 @@ public partial class Game
     {
         // sau điểm/cutscene thì replay và vật lý cục bộ tự lo, không chen vào
         if (snapBuf.Count == 0 || phase == "point" || phase == "over" || cutStage >= 0) return;
-        // Trễ render theo ping: ping thấp render sát hiện tại (ít cảm giác lag),
-        // ping cao lùi thêm chút cho interpolation không bị giật.
-        float renderT = now - Mathf.Clamp(.02f + DisplayPingMs * .00015f, .03f, .075f);
-        while (snapBuf.Count > 1 && snapBuf[1].t <= renderT) snapBuf.RemoveAt(0);
-        var a0 = snapBuf[0];
-        if (renderT <= a0.t) { ApplySnap(a0, a0, 0f, true, true); return; }
-        // gói mới chưa tới kịp: cầu để vật lý cục bộ chạy tiếp từ trạng thái cuối,
-        // người remote giữ vị trí mới nhất thay vì đóng băng cả cảnh
-        if (snapBuf.Count == 1)
+        // Snapshot tới nơi đã cũ ~nửa ping khứ hồi (ping 320ms = trạng thái
+        // cách đây ~160ms). Render lùi thêm như trước làm cầu chậm ~230ms so
+        // với thật. Nay ngoại suy tới hiện tại: đích render = lúc nhận gói
+        // mới nhất + tuổi gói, trừ 30ms đệm jitter; cầu chạy StepShuttle
+        // (drag/trọng lực) từ snapshot mới nhất, người remote chạy theo vận
+        // tốc suy từ hai snapshot cuối. Ping thấp thì gần như interpolation cũ.
+        float oneWay = Mathf.Clamp(DisplayPingMs * .0005f, 0f, .20f);
+        var last = snapBuf[snapBuf.Count - 1];
+        float targetT = now + oneWay - .03f; // thời điểm trạng thái muốn vẽ, theo đồng hồ lúc nhận gói
+        if (targetT <= last.t)
         {
-            // Ngoại suy tối đa 120ms theo vận tốc cầu/người khi gói mới chậm.
-            float ex = Mathf.Min(now - a0.t, .12f);
-            if (pendPlayer == null && phase == "rally") shuttlePos = a0.shuttle + a0.vel * ex;
-            for (int i = 1; i < players.Count && i < a0.pos.Length; i++)
-                if (a0.has[i]) players[i].pos = a0.pos[i];
+            float renderT = targetT;
+            while (snapBuf.Count > 1 && snapBuf[1].t <= renderT) snapBuf.RemoveAt(0);
+            var a0 = snapBuf[0];
+            if (renderT <= a0.t || snapBuf.Count == 1) { ApplySnap(a0, a0, 0f, true, true); return; }
+            var b = snapBuf[1];
+            float alpha = Mathf.Clamp01((renderT - a0.t) / Mathf.Max(.001f, b.t - a0.t));
+            ApplySnap(a0, b, alpha, true, true);
             return;
         }
-        var b = snapBuf[1];
-        float alpha = Mathf.Clamp01((renderT - a0.t) / Mathf.Max(.001f, b.t - a0.t));
-        ApplySnap(a0, b, alpha, true, true);
+        float ex = Mathf.Min(targetT - last.t, .25f);
+        if (pendPlayer == null && phase == "rally")
+        {
+            Vector3 p = last.shuttle, v = last.vel; float magT = 0f;
+            int sub = Mathf.Clamp(Mathf.CeilToInt(ex * 120f), 1, 30);
+            float sdt = ex / sub;
+            for (int i = 0; i < sub; i++) StepShuttle(ref p, ref v, sdt, 0f, ref magT);
+            // cầu ngoại suy chạm đất thì giữ trên mặt sân, chờ snapshot điểm
+            if (p.y < .12f) p.y = .12f;
+            shuttlePos = p; shuttleVel = v;
+        }
+        var prev = snapBuf.Count > 1 ? snapBuf[snapBuf.Count - 2] : null;
+        float snapDt = prev != null ? Mathf.Max(.001f, last.t - prev.t) : 1f;
+        for (int i = 1; i < players.Count && i < last.pos.Length; i++)
+        {
+            if (!last.has[i]) continue;
+            Vector3 pos = last.pos[i];
+            if (prev != null && i < prev.pos.Length && prev.has[i])
+            {
+                Vector3 vel = (last.pos[i] - prev.pos[i]) / snapDt;
+                vel = Vector3.ClampMagnitude(vel, 6f);
+                pos += vel * ex;
+            }
+            players[i].pos = pos;
+            players[i].jumpY = last.jumpY[i];
+            players[i].moveAmt = last.moveAmt[i];
+        }
     }
 
     void ApplySnap(Snap a0, Snap b, float alpha, bool applyShuttle, bool moving)
@@ -593,7 +705,9 @@ public partial class Game
 
     void SetupOnlinePlayers()
     {
-        snapBuf.Clear(); lastSnapPhase = "";
+        snapBuf.Clear(); lastSnapPhase = ""; lastSnapSeq = -1; lastRpcSnapSeq = -1;
+        hostInputAckSeq = -1; hostInputAckAt = -99f; inputProbeAt = -99f;
+        foreach (var s in seats) { s.rpcAckSeq = -1; s.rpcAckAt = -99f; s.rpcProbeAt = -99f; s.relAt = -99f; }
         players.Clear();
         var homes = new[] { new Vector3(.7f, 0, 3.1f), new Vector3(0, 0, -2.9f),
                             new Vector3(-1.1f, 0, 1.5f), new Vector3(1.1f, 0, -1.5f) };

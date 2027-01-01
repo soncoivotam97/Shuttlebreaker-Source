@@ -804,7 +804,13 @@ public partial class Game : MonoBehaviour
         wind = new Vector2(HotStore.WindBase[selMap] * hotWindScale, 0); windTargetX = wind.x; windTargetZ = 0; windT = 6;
         skillCd = new float[4]; paused = false;
         if (Doubles && maxTouches == 5) maxTouches = 6; // GDD TouchRule 2v2: 6 chạm
-        serveTeam = 0; SetupServe();
+        // Chủ phòng (ghế 0) giao cầu đầu trận. Máy khách lật sân nên đội
+        // giao cầu theo góc nhìn local là 1 nếu khách ở ghế lẻ; trước đây
+        // mọi máy đều tự đặt serveTeam=0 nên cả hai bên cùng hiện
+        // "Bạn giao cầu" cho tới khi snapshot đầu tiên tới (video 2 máy
+        // v1.14.0: khách kẹt giao cầu, tỉ số không cập nhật).
+        serveTeam = selMode == 2 && !netHost && (mySeat & 1) == 1 ? 1 : 0;
+        SetupServe();
         screen = Scr.VS; vsT = 2.4f;
         Whistle(2, false, true); // vào trận: còi phát cầu
     }
@@ -2020,7 +2026,7 @@ public partial class Game : MonoBehaviour
         {
             juggleBufferT = 0;
             if (selMode == 2 && !netHost)
-            { comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f; GuestTouch("juggle"); Net.Send("A|" + netId + "|juggle|0|0|" + power.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, "juggle"); return; }
+            { comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f; GuestTouch("juggle"); GuestSendAction("A|" + netId + "|juggle|0|0|" + power.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, "juggle"); return; }
             comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f;
             Toast(power > .55f ? "Tâng cao — ĐÁ để MÓC, giữ ĐÁ để ĐẬP SÀN" : "Tâng thấp — XOÁY sát lưới");
             DoKick(me, FootPoint(me), power, "juggle");
@@ -2040,7 +2046,7 @@ public partial class Game : MonoBehaviour
             string kind = shuttlePos.y > 1.02f ? "chest" : "receive";
             lastReceiveKind = kind;
             if (selMode == 2 && !netHost)
-            { GuestTouch(kind); Net.Send("A|" + netId + "|" + kind + "|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : kind) + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, kind); return; }
+            { GuestTouch(kind); GuestSendAction("A|" + netId + "|" + kind + "|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : kind) + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, kind); return; }
             comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f;
             DoKick(me, FootPoint(me), power, kind);
             Toast(kind == "chest" ? "Đỡ ngực!" : "Đỡ chân!");
@@ -2106,7 +2112,7 @@ public partial class Game : MonoBehaviour
             juggleBufferT = 0;
             if (IncomingToMe()) PlayerReceive();
             else if (selMode == 2 && !netHost)
-            { GuestTouch("juggle"); Net.Send("A|" + netId + "|juggle|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, "juggle"); }
+            { GuestTouch("juggle"); GuestSendAction("A|" + netId + "|juggle|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, "juggle"); }
             else DoKick(me, FootPoint(me), .35f, "juggle");
         }
         else if (juggleBufferT <= 0 && phase == "rally") Toast("Chưa tới cầu — chạy lại gần!");
@@ -2119,7 +2125,7 @@ public partial class Game : MonoBehaviour
             if (selMode == 2 && !netHost)
             {
                 StartFlightFx(me, shuttlePos, power, "serve", pendPerfect);
-                Net.Send(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                GuestSendAction(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "A|{3}|serve|{0:F2}|{1:F2}|{2:F2}", target.x, target.z, power, netId) + (pendPerfect ? "|1" : "|0") +
                     "|serve|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
                 PlayClip(me, "kick"); return;
@@ -2139,7 +2145,7 @@ public partial class Game : MonoBehaviour
         {
             if (stamina < .12f) power *= .72f;
             GuestTouch(fxKind != "" ? fxKind : kind);
-            Net.Send(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            GuestSendAction(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "A|{4}|{0}|{1:F2}|{2:F2}|{3:F2}", kind, target.x, target.z, power, netId) + (pendPerfect ? "|1" : "|0") +
                 "|" + (fxKind != "" ? fxKind : kind) + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
             pendPerfect = false; PlayClip(me, "kick"); return;
@@ -2231,7 +2237,7 @@ public partial class Game : MonoBehaviour
                 if (selMode == 2 && !netHost)
                 {
                     StartFlightFx(me, shuttlePos, .85f, "block", false);
-                    Net.Send("A|" + netId + "|block|0|0|0|0|block|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
+                    GuestSendAction("A|" + netId + "|block|0|0|0|0|block|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
                     return;
                 }
                 shuttleVel = new Vector3(shuttleVel.x * .25f, 1.5f, -2.8f);
