@@ -22,6 +22,18 @@ public partial class Game
     static readonly Vector2[] LobbyScreen =
         { new Vector2(.37f, .56f), new Vector2(.64f, .575f), new Vector2(.515f, .575f), new Vector2(.765f, .70f) };
     bool lobbyRunning;
+    // Icon cầu đá theo màu, khớp thứ tự ShuttleNames (Trắng/Vàng/Hồng/Đỏ):
+    // nút chọn cầu trong lobby tự đổi icon theo selShuttle đang chọn
+    static readonly string[] ShuttleIconNames =
+        { "shuttle_white", "shuttle_yellow", "shuttle_pink", "shuttle_red" };
+    void DrawShuttleIcon(Rect chip)
+    {
+        int i = Mathf.Clamp(selShuttle, 0, ShuttleIconNames.Length - 1);
+        var tex = MenuTex(ShuttleIconNames[i]);
+        if (tex != null)
+            GUI.DrawTexture(new Rect(chip.x + 3, chip.y + 2, chip.height - 4, chip.height - 4),
+                tex, ScaleMode.ScaleToFit, true);
+    }
     bool lobbyInviteOpen; // bấm dấu + ghế trống: mở mời bạn bè
     int lobbyInvitePage;
     string lobbyInviteRoom = ""; // mã phòng lúc mở panel, rời/đổi phòng thì tự đóng
@@ -245,8 +257,12 @@ public partial class Game
     // dưới bệ + bóng, không đè lên bệ.
     static Rect SeatPadRect(float cx, float footY, float k)
     {
-        float w = 330 * k, h = w * 637f / 1024f; // tỉ lệ pad_crystal.png
-        return new Rect(cx - w / 2, footY - h * .42f, w, h);
+        // Thu bục còn ~55% bản cũ (330 -> 182) cho vừa model; tâm
+        // đĩa kính trong pad_crystal.png ở ~40% chiều cao ảnh nên
+        // neo điểm đó đúng chân model (footY), model đứng trên bục
+        // thay vì đứng sau bục khổng lồ như ảnh chụp thật.
+        float w = 182 * k, h = w * 637f / 1024f; // tỉ lệ pad_crystal.png
+        return new Rect(cx - w / 2, footY - h * .40f, w, h);
     }
 
     // Bục mẫu B: đá pha lê trong suốt nhiều mặt quanh mặt bục kính,
@@ -257,7 +273,7 @@ public partial class Game
         // có bục + dấu +), bảng tên nằm dưới bục ở DrawLobbySeats.
         float t = Time.realtimeSinceStartup;
         var pad = SeatPadRect(cx, footY, k);
-        Circle(new Rect(pad.x + pad.width * .14f, pad.yMax - 20 * k, pad.width * .72f, 26 * k),
+        Circle(new Rect(pad.x + pad.width * .14f, pad.yMax - 11 * k, pad.width * .72f, 15 * k),
             new Color(0, .08f, .20f, .30f)); // bóng đổ dưới bục
         var tex = MenuTex("pad_crystal");
         if (tex != null) GUI.DrawTexture(pad, tex, ScaleMode.StretchToFill, true);
@@ -265,9 +281,9 @@ public partial class Game
         if (empty)
         {
             float bob = Mathf.Sin(t * 2.6f) * 3f;
-            ShadowText(new Rect(cx - 45, footY - 118 + bob, 90, 76), "+",
-                St(stBig, 72), new Color(.80f, .98f, 1f, 1f));
-            return new Rect(cx - 110 * k, footY - 122, 220 * k, 190 * k + 60);
+            ShadowText(new Rect(cx - 30, footY - 74 + bob, 60, 52), "+",
+                St(stBig, 48), new Color(.80f, .98f, 1f, 1f));
+            return new Rect(cx - 72 * k, footY - 78, 144 * k, 118 * k + 44);
         }
         return pad;
     }
@@ -449,8 +465,8 @@ public partial class Game
         // khách ✕ đá khách (có xác nhận), nút nằm dưới bục.
         for (int i = 0; i < 4 && view != null; i++)
         {
-            var sp = view.WorldToScreenPoint(SeatWorld(i) + Vector3.up * .15f);
-            float cx = sp.x / Screen.width * uiW, y = Mathf.Min((1 - sp.y / Screen.height) * UH, 382);
+            var sp = view.WorldToScreenPoint(SeatWorld(i) + Vector3.up * .02f); // điểm chân model, tâm đĩa bục neo tại đây
+            float cx = sp.x / Screen.width * uiW, y = Mathf.Min((1 - sp.y / Screen.height) * UH, 336); // bục + nút ✕ trên panel thẻ cũ (418)
             bool empty = i >= max || i >= seats.Count || SeatEmpty(seats[i]);
             float k = i == 3 ? .76f : .60f;
             var padHit = DrawSeatPad(cx, y, empty, k);
@@ -504,11 +520,14 @@ public partial class Game
                 selMap = (selMap + 1) % World.Themes.Length; RebuildMap(); SavePrefs(); netHelloT = 0f;
                 Toast(L("Bản đồ: ", "Map: ") + World.Themes[selMap].name);
             }
-            if (Chip(new Rect(x + 420, 472, 116, 40), "✓ " + L("Cầu: ", "Shuttle: ") + ShuttleDisplayName() + " ›", true, St(stBtn, 10)))
+            var shuttleChipOld = new Rect(x + 420, 472, 116, 40);
+            bool shuttleClickedOld = Chip(shuttleChipOld, "      ✓ " + ShuttleDisplayName() + " ›", true, St(stBtn, 10));
+            if (shuttleClickedOld)
             {
                 selShuttle = (selShuttle + 1) % ShuttleNames.Length; SavePrefs(); netHelloT = 0f;
                 Toast(L("Cầu: ", "Shuttle: ") + ShuttleDisplayName());
             }
+            DrawShuttleIcon(shuttleChipOld);
             if (BlueBtn(new Rect(x + 542, 472, 118, 40), "Chạm " + (maxTouches == 0 ? "∞" : maxTouches.ToString()) + " ›", St(stBtn, 15)))
             { maxTouches = maxTouches == 3 ? 5 : maxTouches == 5 || maxTouches == 6 ? 0 : 3; SavePrefs(); netHelloT = 0f; }
         }
@@ -609,7 +628,7 @@ public partial class Game
         var pos = new Vector2[4];
         for (int i = 0; i < 4; i++)
         {
-            var sp2 = view.WorldToScreenPoint(SeatWorld(i) + Vector3.up * .15f);
+            var sp2 = view.WorldToScreenPoint(SeatWorld(i) + Vector3.up * .02f); // điểm chân model, tâm đĩa bục neo tại đây
             pos[i] = new Vector2(sp2.x / Screen.width * uiW,
                 (1 - sp2.y / Screen.height) * UH);
         }
@@ -633,8 +652,14 @@ public partial class Game
             // Bảng tên lồng vào mặt trước bục pha lê như biển tên gắn
             // ở mặt trước bục nhưng hạ thấp dưới mép bục, không che pha lê.
             var pad = SeatPadRect(bx, by, i == 3 ? .76f : .60f);
-            float pw = Mathf.Max(112, pad.width * .94f);
-            var r = new Rect(bx - pw / 2, pad.yMax + 10, pw, 30); // thấp dưới mép bục, không che pha lê
+            float pw = Mathf.Max(104, pad.width * .96f);
+            float ry = pad.yMax + 6; // dưới mép bục, không che pha lê
+            // Bảng tên ghế trái/giữa không đè panel chọn nhân vật
+            // (panel x 262..~702, tab tiêu đề mép trên UH-163):
+            // nếu chồng ngang panel thì kẹp đáy bảng tên trên tab.
+            if (bx - pw / 2 < 702 && bx + pw / 2 > 262)
+                ry = Mathf.Min(ry, UH - 163 - 36);
+            var r = new Rect(bx - pw / 2, ry, pw, 30);
             // khung biển: quầng sáng + kính đậm + viền cyan + đinh tán
             Circle(new Rect(r.x - 5, r.y - 4, r.width + 10, r.height + 10),
                 new Color(.20f, .85f, 1f, .22f));
@@ -748,7 +773,7 @@ public partial class Game
         }
         y += 84;
         // cầu + số chạm cuối panel: nhãn rõ trên từng nút (trước chỉ ghi
-        // "Trắng DB001 ›" nên không biết đó là chọn cầu), khách vẫn thấy
+        // "Trắng ›" nên không biết đó là chọn cầu), khách vẫn thấy
         // tên cầu chủ phòng đã chọn trên nút; đổi cầu có toast xác nhận
         var half = (pw - 40) / 2f;
         ShadowText(new Rect(px + 16, y, half, 18), L("CẦU ĐANG CHỌN", "SHUTTLE"),
@@ -756,12 +781,17 @@ public partial class Game
         ShadowText(new Rect(px + 24 + half, y, half, 18), L("SỐ CHẠM", "TOUCHES"),
             St(stSmall, 11), Yellow);
         // chip sel=true (nền cam nhạt, viền trắng, dấu ✓): trạng thái
-        // đang chọn nổi rõ giữa panel tối; bấm để đổi mẫu cầu kế tiếp
-        if (Chip(new Rect(px + 16, y + 18, half, 34), "✓ " + ShuttleDisplayName() + " ›", true, St(stBtn, 11)) && netHost)
+        // đang chọn nổi rõ giữa panel tối; bấm để đổi mẫu cầu kế tiếp,
+        // icon cầu đá bên trái tự đổi màu theo mẫu đang chọn (khách cũng
+        // thấy icon màu cầu chủ phòng đã chọn, chỉ chủ phòng bấm đổi được)
+        var shuttleChip = new Rect(px + 16, y + 18, half, 34);
+        bool shuttleClicked = Chip(shuttleChip, "      ✓ " + ShuttleDisplayName() + " ›", true, St(stBtn, 11));
+        if (shuttleClicked && netHost)
         {
             selShuttle = (selShuttle + 1) % ShuttleNames.Length; SavePrefs(); netHelloT = 0f;
             Toast(L("Cầu: ", "Shuttle: ") + ShuttleDisplayName());
         }
+        DrawShuttleIcon(shuttleChip);
         if (BlueBtn(new Rect(px + 24 + half, y + 18, half, 34),
                 L("Chạm ", "Touches ") + (maxTouches == 0 ? "∞" : maxTouches.ToString()) + " ›", St(stBtn, 14)) && netHost)
         { maxTouches = maxTouches == 3 ? 5 : maxTouches == 5 || maxTouches == 6 ? 0 : 3; SavePrefs(); netHelloT = 0f; }
