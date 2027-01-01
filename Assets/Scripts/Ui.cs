@@ -385,14 +385,16 @@ public partial class Game
             Circle(new Rect(r.x + 3, r.y + 3, r.width - 6, r.height - 6), new Color(tint.r * .55f, tint.g * .55f, tint.b * .55f, (dim ? .35f : .55f) * ba));
             Circle(new Rect(r.x + r.width * .18f, r.y + r.height * .06f, r.width * .64f, r.height * .34f), new Color(1, 1, 1, (dim ? .05f : .18f) * ba));
         }
-        // icon skill (skill_icon_*): biểu tượng cyan bóng kính đồng bộ khung, trong
-        // khung tròn chất liệu sound; thiếu asset -> icon cũ như trước
+        // icon skill (skill_icon_*): ruột trong suốt thật, chỉ giữ hành
+        // động cyan trong vòng frame kiểu joystick_base (ruột frame
+        // cũng trong suốt) nên cảnh sau nút xuyên qua được; vẽ lớn
+        // 88% vòng cho rõ hành động. Thiếu asset -> icon cũ như trước
         var it = MenuTex("skill_icon_" + icon) ?? Icon(icon);
         if (it != null)
         {
-            float isz = r.width * .66f;
+            float isz = r.width * .88f;
             GUI.color = new Color(1, 1, 1, (dim ? .45f : .97f) * ba);
-            GUI.DrawTexture(new Rect(r.x + (r.width - isz) / 2, r.y + (r.height - isz) / 2 - r.height * .04f, isz, isz), it);
+            GUI.DrawTexture(new Rect(r.x + (r.width - isz) / 2, r.y + (r.height - isz) / 2, isz, isz), it);
             GUI.color = Color.white;
         }
         var ls = St(stSmall, Mathf.RoundToInt(r.width * .155f));

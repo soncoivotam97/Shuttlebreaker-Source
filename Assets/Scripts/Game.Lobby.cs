@@ -147,10 +147,15 @@ public partial class Game
             lobbyJumpT[i] += Time.deltaTime / .55f;
             if (lobbyJumpT[i] >= 1f)
             { lobbyJumpT[i] = 0; lobbyJumpAt[i] = t + Random.Range(4f, 9f); }
-            else jumpY = Mathf.Sin(lobbyJumpT[i] * Mathf.PI) * .20f;
+            else jumpY = Mathf.Sin(lobbyJumpT[i] * Mathf.PI) * .10f;
         }
-        float bob = Mathf.Abs(Mathf.Sin(t * 2.3f + ph)) * .035f;
-        root.transform.position = SeatWorld(i) + Vector3.up * (bob * .5f + jumpY - .04f); // chân chạm bệ
+        float bob = Mathf.Abs(Mathf.Sin(t * 2.3f + ph)) * .02f;
+        // Hạ model -.15 (trước -.04): bục PNG vẽ IMGUI đè lên model
+        // nên chân ở tâm đĩa bị đĩa che, nhìn như lơ lửng sau bục;
+        // hạ xuống cho ống chân chạm mặt đĩa pha lê, hết cảm giác
+        // đứng lơ lửng trên bục như ảnh chụp thật. Nhảy/bob cũng
+        // giảm biên độ để chân không rời bục quá xa.
+        root.transform.position = SeatWorld(i) + Vector3.up * (bob * .5f + jumpY - .15f);
         float sway = Mathf.Sin(t * 1.6f + ph) * 7f; // xoay người nhẹ qua lại
         // Model dựng facing +Z, camera sảnh ở +Z nhìn -Z nên yaw 0
         // là quay mặt ra camera (đúng hướng); lobbyYaw chỉ là góc kéo.
@@ -611,7 +616,7 @@ public partial class Game
         DrawLobbyInvitePopup();
     }
 
-    // Tên/avatar trên đầu nhân vật 3D + bệ ghế phát sáng như demo:
+    // Tag tên dưới bục nhân vật 3D + bệ ghế phát sáng như demo:
     // ghế trống bệ + dấu + (cả chủ phòng lẫn khách bấm đều mở mời
     // bạn bè), ghế bot ✕ đá bot + mũi tên đổi nhân vật, ghế khách
     // ✕ đỏ đá khách có xác nhận (chỉ host thấy nút).
@@ -669,23 +674,12 @@ public partial class Game
             Circle(new Rect(r.x + 5, r.y + 4, 5, 5), new Color(.80f, .97f, 1f, .95f));
             Circle(new Rect(r.x + 5, r.yMax - 9, 5, 5), new Color(.80f, .97f, 1f, .95f));
             bool canKick = netHost && i > 0;
-            string av = seats[i].av;
-            var avR = new Rect(r.x + 12, r.y + 3, 24, 24);
-            Circle(new Rect(avR.x - 2, avR.y - 2, 28, 28), CyanBorder);
-            if (seats[i].bot)
-            {
-                var botAv = MenuTex("avatar_char" + Mathf.Clamp(seats[i].ch, 0, 3));
-                if (botAv != null) GUI.DrawTexture(avR, botAv);
-            }
-            else if (!string.IsNullOrEmpty(av))
-            {
-                Texture2D tex;
-                if (!lobbyAvatars.TryGetValue(av, out tex)) StartCoroutine(LoadLobbyAvatar(av));
-                else if (tex != null) DrawCircleAvatar(avR, tex);
-            }
-            string label = seats[i].bot ? "BOT" : (i == 0 ? "★ " : "") + seats[i].name;
-            ShadowText(new Rect(r.x + 42, r.y, r.width - 48 - (canKick ? 30 : 0), 30),
-                label, St(stMid, 14, align: TextAnchor.MiddleLeft), Color.white);
+            // Tag tên dưới bục không có avatar/sao, chỉ tên căn giữa
+            // (chừa đối xứng hai bên khi có nút ✕ đá ở đầu phải).
+            string label = seats[i].bot ? "BOT" : seats[i].name;
+            float textInset = canKick ? 36 : 12;
+            ShadowText(new Rect(r.x + textInset, r.y, r.width - textInset * 2, 30),
+                label, St(stMid, 14, align: TextAnchor.MiddleCenter), Color.white);
             if (!canKick) continue;
             // dấu ✕ đá gắn ở đầu phải biển tên
             var xr = new Rect(r.xMax - 30, r.y + 3, 24, 24);
