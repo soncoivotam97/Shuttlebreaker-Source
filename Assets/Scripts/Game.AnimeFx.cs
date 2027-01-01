@@ -32,8 +32,10 @@ public partial class Game
             case "juggle": case "servejuggle": // tâng: xanh lá mềm
                 main = new Color(.35f, 1f, .55f); accent = new Color(.75f, 1f, .85f); break;
             case "receive": case "chest": // đỡ: trắng ngọc nhẹ
-                main = new Color(.55f, 1f, .90f); accent = Color.white; break;
-            case "rescue": case "block": // cứu/chắn: ngọc đậm
+                main = new Color(.43f, .78f, 1f); accent = Color.white; break;
+            case "block": // chắn lưới: xanh dương
+                main = new Color(.27f, .47f, 1f); accent = new Color(.75f, .86f, 1f); break;
+            case "rescue": // cứu: ngọc đậm
                 main = new Color(.05f, .90f, .70f); accent = new Color(.65f, 1f, .85f); break;
             case "spin": // xoáy: cyan
                 main = new Color(.10f, .80f, 1f); accent = new Color(.75f, .95f, 1f); break;
@@ -41,6 +43,8 @@ public partial class Game
                 main = new Color(1f, .42f, .06f); accent = new Color(1f, .82f, .18f); break;
             case "slam": // đập sàn: đỏ đậm + trắng nóng
                 main = new Color(1f, .10f, .05f); accent = new Color(1f, .55f, .12f); break;
+            case "jump": // đá nhảy: tím
+                main = new Color(.66f, .31f, 1f); accent = new Color(.92f, .78f, 1f); break;
             case "serve": // giao cầu: vàng sáng
                 main = new Color(1f, .82f, .22f); accent = Color.white; break;
             default: // đá thường / gót / chuyền: vàng ấm
@@ -57,8 +61,12 @@ public partial class Game
                  : flightFxHero == 2 ? "fx_ulti_cau_ut" : "fx_ulti_chi_dai";
         switch (flightFxKind)
         {
-            case "juggle": case "servejuggle": case "receive": case "chest": return "fx_juggle";
-            case "rescue": case "block": return "fx_rescue";
+            case "juggle": case "servejuggle": return "fx_juggle";
+            case "receive": case "chest": return "fx_receive";
+            case "rescue": return "fx_rescue";
+            case "block": return "fx_block";
+            case "jump": return "fx_jump";
+            case "serve": return "fx_serve";
             case "spin": return "fx_spin";
             case "fire": return "fx_hook";
             case "slam": return "fx_slam";
@@ -72,7 +80,7 @@ public partial class Game
         string n = FlightFxTexName();
         if (n == flightFxTexApplied) return;
         var tex = MenuTex(n);
-        if (tex != null) { shuttleTrail.material.mainTexture = tex; flightFxTexApplied = n; }
+        if (tex != null) { tex.wrapMode = TextureWrapMode.Clamp; shuttleTrail.material.mainTexture = tex; flightFxTexApplied = n; }
     }
 
     bool FlightSoft => flightFxKind == "juggle" || flightFxKind == "servejuggle" ||
@@ -102,6 +110,10 @@ public partial class Game
         flightFxEmit = 0f;
         flightFxTexApplied = "";
         if (shuttleTrail != null) shuttleTrail.Clear();
+
+        // texture nổ tại điểm chân chạm cầu
+        SpawnFx("imp_" + FlightFxTexName().Substring(3), pos,
+            FlightSoft ? .7f : hero >= 0 ? 2.2f : 1.3f, hero >= 0 ? .45f : .28f, false);
 
         FlightColors(out Color main, out Color accent);
         int burst = hero >= 0 ? 52 :
@@ -149,6 +161,7 @@ public partial class Game
             case "spin": width = .18f; time = .55f; minSpd = 1.4f; break;
             case "fire": width = .30f; time = .58f; minSpd = 1.6f; break;
             case "slam": width = .38f; time = .50f; minSpd = 1.6f; break;
+            case "jump": width = .26f; time = .50f; minSpd = 1.6f; break;
             case "serve": width = .16f; time = .46f; minSpd = 1.4f; break;
             default: width = .14f + .10f * flightFxPower; time = .42f; minSpd = 1.6f; break;
         }

@@ -60,6 +60,7 @@ public partial class Game
     void GuestTouch(string kind)
     {
         // Khách online tự bật hiệu ứng bay ngay, không chờ snapshot chủ phòng.
+        footKind[me] = kind;
         StartFlightFx(me, shuttlePos, .68f, kind, pendPerfect);
         bool soft = kind == "juggle" || kind == "receive" || kind == "chest";
         if (!soft) stamina = Mathf.Max(0, stamina - (kind == "fire" || kind == "jump" ? .13f : kind == "spin" ? .08f : .04f));

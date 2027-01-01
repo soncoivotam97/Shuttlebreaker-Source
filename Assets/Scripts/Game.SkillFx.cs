@@ -22,12 +22,14 @@ public partial class Game
             trail = foot.gameObject.AddComponent<TrailRenderer>();
             trail.sharedMaterial = footTrailMat;
             trail.time = .22f; trail.minVertexDistance = .03f;
-            trail.startWidth = .24f; trail.endWidth = 0f;
+            trail.startWidth = .38f; trail.endWidth = 0f;
             trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
         if (on)
         {
             Color c = fire ? new Color(1f, .4f, .08f) : spin ? new Color(.25f, .85f, 1f) : rescue ? new Color(.1f, .95f, .72f) : new Color(1f, .85f, .2f);
+            var mat = FootMat(p);
+            if (mat != null) { trail.sharedMaterial = mat; c = Color.white; } // texture đã có màu
             trail.startColor = c; trail.endColor = new Color(c.r, c.g, c.b, 0);
         }
         trail.emitting = on;

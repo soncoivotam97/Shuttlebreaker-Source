@@ -995,6 +995,7 @@ public partial class Game : MonoBehaviour
         if (serveKind && (phase != "serve" || !serveWhistled)) return;
         if (!serveKind && phase != "rally") return;
         // shuttle falls to the foot first, then flies
+        footKind[p] = kind;
         pendPlayer = p; pendTarget = target; pendPower = power; pendKind = kind; pendHero = hero; pendFxKind = fxKind; pendT = 0;
         PlayClip(p, kind == "chest" ? "chest" : kind == "receive" || kind == "pass" ? "receive" :
             kind == "juggle" || kind == "servejuggle" ? "juggle" : kind == "fire" || kind == "jump" || kind == "slam" ? "fire" :
@@ -1978,6 +1979,8 @@ public partial class Game : MonoBehaviour
         Burst(me.pos + Vector3.up * .8f, Chars[selChar].col, 42, 3.4f);
         Shockwave(new Vector3(me.pos.x, .08f, me.pos.z), Chars[selChar].col, 1.7f);
         int ht = HeroTypeOf(selChar);
+        SpawnFx(ht == 0 ? "cast_ulti_tia_chop" : ht == 1 ? "cast_ulti_be_mit" : ht == 2 ? "cast_ulti_cau_ut" : "cast_ulti_chi_dai",
+            new Vector3(me.pos.x, .09f, me.pos.z), 3.2f, .9f, true);
         if (ht == 0) { stamina = 1; curveNextT = 5f; ghostEmit = 0; Toast("Gió Lốc: bóng mờ, cú đá tiếp theo cong hướng"); }
         else if (ht == 1)
         {
