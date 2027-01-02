@@ -1,0 +1,25 @@
+name: unpack-assets
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Unpack fix27 newest bundle v1.15.6
+        run: |
+          set -e
+          ls -la
+          unzip -l fix27.zip | head -n 100
+          unzip -o fix27.zip
+          rm -f fix27.zip .github/workflows/unpack-assets.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Unpack fix27 newest bundle v1.15.6 into repo root" || echo "nothing to commit"
+          git push
