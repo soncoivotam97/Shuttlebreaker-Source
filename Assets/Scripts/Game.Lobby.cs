@@ -9,6 +9,13 @@ public partial class Game
     readonly GameObject[] lobbyModels = new GameObject[4];
     readonly Transform[][] lobbyBones = new Transform[4][];
     readonly int[] lobbyChars = new int[4];
+    // Hero mới (Sơn Ca/Hổ Vàng/Anh Bảy) dựng bằng prefab + Animator
+    // thật (Game.HeroesNew.cs), không có xương Glb kiểu cũ: ghế nào
+    // dựng được model mới thì lobbyNewModel bật, PoseLobbyModel chỉ
+    // bob/jump/yaw root và để clip Idle tự diễn; dựng lỗi (null) thì
+    // fallback Glb charN + pose xương cũ như Chị Đại.
+    readonly Animator[] lobbyAnimators = new Animator[4];
+    readonly bool[] lobbyNewModel = new bool[4];
     // Động tác idle + kéo xoay từng model trong sảnh
     readonly float[] lobbyJumpAt = new float[4]; // thời điểm nhảy nhỏ kế tiếp
     readonly float[] lobbyJumpT = new float[4];  // tiến trình nhảy đang diễn ra (0 = không)
@@ -161,6 +168,32 @@ public partial class Game
         return Vector3.Scale(new Vector3(feet.center.x, 0, feet.center.z), root.transform.localScale);
     }
 
+    // Độ lệch chân so với gốc model để chân chạm đúng tâm/mặt bục:
+    // XZ lấy FootCenter (giữa hai giày), mesh không đọc được (prefab
+    // hero mới) thì lấy tâm bounds renderer. useBoundsY (model mới):
+    // thêm Y = đáy bounds - gốc, gốc không nằm ở chân vẫn chạm bục;
+    // model Glb cũ gốc đã ở chân nên giữ Y = 0 như trước.
+    static Vector3 LobbyFootOffset(GameObject root, bool useBoundsY)
+    {
+        var foot = FootCenter(root);
+        bool any = false; var b = new Bounds();
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            if (!any) { b = r.bounds; any = true; }
+            else b.Encapsulate(r.bounds);
+        }
+        if (!any) return foot;
+        var p = root.transform.position;
+        if (foot.x == 0f && foot.z == 0f)
+            foot = new Vector3(b.center.x - p.x, 0, b.center.z - p.z);
+        // kẹp an toàn: bounds skinned bất thường không đẩy model
+        // lệch/bay khỏi bục (model cao 1.55, chân lệch gốc tối đa ~nửa thân)
+        foot.x = Mathf.Clamp(foot.x, -.6f, .6f);
+        foot.z = Mathf.Clamp(foot.z, -.6f, .6f);
+        if (useBoundsY) foot.y = Mathf.Clamp(b.min.y - p.y, -1.55f, .3f);
+        return foot;
+    }
+
     IEnumerator LobbyModels()
     {
         lobbyRunning = true;
@@ -179,10 +212,24 @@ public partial class Game
                 {
                     if (lobbyModels[i] != null) Destroy(lobbyModels[i]);
                     lobbyModels[i] = null; lobbyBones[i] = null;
-                    if (want < 0) continue;
-                    lobbyModels[i] = Glb.BuildCharacter("char" + want, CharTex(want, i == mySeat ? selOutfit : 0), 1.55f, false, out lobbyBones[i]);
+                    lobbyAnimators[i] = null; lobbyNewModel[i] = false;
+                    if (want < 0) { lobbyChars[i] = want; continue; }
+                    GameObject model = null;
+                    if (IsNewHero(want))
+                    {
+                        model = BuildHeroModel(want, 1.55f, out var anim);
+                        if (model != null)
+                        {
+                            lobbyAnimators[i] = anim; lobbyNewModel[i] = true;
+                            // Idle lệch pha từng ghế cho khỏi nhún đồng loạt
+                            PlayHeroClip(anim, "Idle", (i * .23f) % 1f, 1f);
+                        }
+                    }
+                    if (model == null) // Chị Đại / hero dữ liệu / hero mới dựng lỗi
+                        model = Glb.BuildCharacter("char" + want, CharTex(want, i == mySeat ? selOutfit : 0), 1.55f, false, out lobbyBones[i]);
+                    lobbyModels[i] = model;
                     SetLobbyLayer(lobbyModels[i]);
-                    lobbyFoot[i] = FootCenter(lobbyModels[i]);
+                    lobbyFoot[i] = LobbyFootOffset(lobbyModels[i], lobbyNewModel[i]);
                     lobbyChars[i] = want;
                 }
                 PoseLobbyModel(i);
@@ -191,7 +238,9 @@ public partial class Game
         }
         for (int i = 0; i < 4; i++)
         {
-            if (lobbyModels[i] != null) Destroy(lobbyModels[i]); lobbyModels[i] = null; lobbyBones[i] = null;
+            if (lobbyModels[i] != null) Destroy(lobbyModels[i]);
+            lobbyModels[i] = null; lobbyBones[i] = null;
+            lobbyAnimators[i] = null; lobbyNewModel[i] = false;
         }
         CloseLobbyBackdrop();
         lobbyRunning = false;
@@ -221,8 +270,14 @@ public partial class Game
         // Model dựng facing +Z, camera sảnh ở +Z nhìn -Z nên yaw 0
         // là quay mặt ra camera (đúng hướng); lobbyYaw chỉ là góc kéo.
         float yaw = sway + lobbyYaw[i];
-        root.transform.rotation = Quaternion.Euler(0, yaw, Mathf.Sin(t * 2.3f + ph) * 1.6f);
+        // Hero mới: chỉ bob/jump/yaw root, không nghiêng roll và
+        // không áp pose xương Glb cũ (shL/head/chest...) lên rig
+        // Animator thật — clip Idle tự lo tay/đầu/ngực.
+        root.transform.rotation = lobbyNewModel[i]
+            ? Quaternion.Euler(0, yaw, 0)
+            : Quaternion.Euler(0, yaw, Mathf.Sin(t * 2.3f + ph) * 1.6f);
         root.transform.position -= root.transform.rotation * lobbyFoot[i]; // đưa giữa hai chân về tâm bục
+        if (lobbyNewModel[i]) return;
         var bones = lobbyBones[i];
         if (bones == null) return;
         // vẫy tay phải theo chu kỳ ~7s, mỗi ghế lệch nhau
@@ -1004,15 +1059,32 @@ public partial class Game
         return BlueBtn(new Rect(px + pw - 52, y + 8, 40, 38), btn, St(stBtn, btn == "+" ? 24 : 12));
     }
 
-    // Thẻ mẫu 2: màu nền từng nhân vật (gradient), chỉ bé đang
-    // chọn có viền vàng phát sáng + mũi tên vàng trên thẻ.
+    // Thẻ mẫu 2: màu nền từng nhân vật (gradient), chỉ nhân vật
+    // đang chọn có viền vàng phát sáng + mũi tên vàng trên thẻ.
+    // Roster v1.15.0: 0 Sơn Ca · 1 Hổ Vàng · 2 Anh Bảy (không số
+    // áo) · 3 Chị Đại (số 21).
     static readonly Color[] CharCardCols =
     {
-        new Color(.85f, .16f, .18f), // Bé Tia Chớp — đỏ
-        new Color(.93f, .38f, .64f), // Bé Mít — hồng
-        new Color(.05f, .68f, .60f), // Cậu Út — xanh ngọc
+        new Color(.06f, .50f, .82f), // Sơn Ca — xanh jean/cyan
+        new Color(.62f, .47f, .09f), // Hổ Vàng — đen vàng (vàng sẫm đọc được trên panel tối)
+        new Color(.82f, .12f, .14f), // Anh Bảy — đỏ sao vàng
         new Color(.92f, .42f, .12f), // Chị Đại — đỏ cam
     };
+    // Icon class theo roster mới: Kiểm soát · Bật nhảy · Lực đập · Cứu cầu
+    static readonly string[] CharClassIcons = { "\u25ce", "\u2191", "\u2726", "+" };
+
+    // Chỗ nào trước đây hiện số áo: hero mới 0..2 không có số áo
+    // nên thay icon class, Chị Đại giữ 21, nhân vật dữ liệu (4+)
+    // giữ num trong config (thiếu num thì chữ cái đầu tên).
+    string CharNumOrIcon(int i)
+    {
+        if (i >= 0 && i < 3) return CharClassIcons[i];
+        if (i >= 0 && i < Chars.Length && !string.IsNullOrEmpty(Chars[i].num))
+            return Chars[i].num;
+        if (i == 3) return "21";
+        string nm = i >= 0 && i < Chars.Length ? Chars[i].name ?? "" : "";
+        return nm.Length > 0 ? nm.Substring(0, 1) : "?";
+    }
     readonly Dictionary<int, Texture2D> charGradTex = new Dictionary<int, Texture2D>();
 
     void RoundRect(Rect r, Color c, float rad)
@@ -1036,14 +1108,14 @@ public partial class Game
     }
 
     // Tên class ngắn cho huy hiệu/thanh tên thẻ mẫu 2: tách từ
-    // Chars[i].cls ("Class Tốc độ — ..."), bản Anh map 4 bé gốc,
-    // nhân vật hot-update giữ nguyên chuỗi cls rút gọn.
+    // Chars[i].cls ("Class Kiểm soát — ..."), bản Anh map roster
+    // mới 0..3, nhân vật hot-update giữ nguyên chuỗi cls rút gọn.
     string CharClassShort(int i)
     {
         if (langEN)
         {
-            string[] en = { "Speed", "Jump", "Power", "Rescue" };
-            if (i < en.Length) return en[i];
+            string[] en = { "Control", "Jump", "Power", "Rescue" };
+            if (i >= 0 && i < en.Length) return en[i];
         }
         string c = Chars[i].cls ?? "";
         if (c.StartsWith("Class ")) c = c.Substring(6);
@@ -1078,6 +1150,9 @@ public partial class Game
         var av = MenuTex("avatar_char" + i);
         if (av != null)
             GUI.DrawTextureWithTexCoords(face, av, new Rect(.08f, .16f, .84f, .68f));
+        else // thiếu avatar (hero dữ liệu 4+): chữ cái đầu trên nền màu thẻ
+            ShadowText(face, Chars[i].name != null && Chars[i].name.Length > 0
+                ? Chars[i].name.Substring(0, 1) : "?", St(stBig, 34), new Color(1, 1, 1, .85f));
         // thanh tên kính trong suốt: chỉ phủ trắng mờ, màu thẻ hiện xuyên qua
         var bar = new Rect(r.x + 5, barY, r.width - 10, r.height * .241f);
         RoundRect(bar, new Color(1, 1, 1, .16f), 9);
@@ -1118,8 +1193,7 @@ public partial class Game
         }
         // huy hiệu class góc trên trái: pill trắng, chữ màu nhân vật
         string cls = CharClassShort(i);
-        string[] icons = { "\u00bb", "\u2191", "\u2726", "+" };
-        string badge = (i < icons.Length ? icons[i] + " " : "") + cls;
+        string badge = (i >= 0 && i < CharClassIcons.Length ? CharClassIcons[i] + " " : "") + cls;
         int bfs = r.width >= 84 ? 9 : 8;
         float bwBadge = Mathf.Min(r.width - 14, 16 + badge.Length * bfs * .62f);
         var badgeR = new Rect(r.x + 6, r.y + 6, bwBadge, 15);
@@ -1139,7 +1213,7 @@ public partial class Game
                 new Color(1, 1, 1, d == 0 ? .9f : .45f), 2);
     }
 
-    // Thẻ chọn nhân vật dưới giữa: chỉ mặt cận cảnh như demo, bé đang
+    // Thẻ chọn nhân vật dưới giữa: chỉ mặt cận cảnh như demo, nhân vật đang
     // chọn viền vàng. Host có bot đối thủ thì chuyển đích chọn sang bot.
     void DrawLobbyCharCards()
     {
@@ -1247,16 +1321,21 @@ public partial class Game
             new Color(heroCol.r, heroCol.g, heroCol.b, .35f));
         var av = MenuTex("avatar_char" + i);
         if (av != null) DrawCircleAvatar(avR, av);
+        else
+        {
+            Circle(avR, heroCol);
+            ShadowText(avR, CharNumOrIcon(i), St(stBig, 30), Color.white);
+        }
         var avFrame = MenuTex("frame_avatar");
         if (avFrame != null)
             GUI.DrawTexture(new Rect(avR.x - 13, avR.y - 13, avR.width + 26, avR.height + 26),
                 avFrame, ScaleMode.StretchToFill, true);
-        // tên + số áo pill vàng + class, chừa góc phải cho nút đóng
+        // tên + pill vàng (số áo Chị Đại / icon class hero mới) + class, chừa góc phải cho nút đóng
         ShadowText(new Rect(px + 152, py + 30, pw - 220, 40), c.name,
             St(stBig, 30, align: TextAnchor.MiddleLeft), Color.white);
         var numR = new Rect(px + pw - 118, py + 58, 52, 26);
         GlassPill(numR, new Color(.35f, .20f, .02f, .92f), GoldSoft);
-        ShadowText(numR, c.num, St(stMid, 16), GoldSoft);
+        ShadowText(numR, CharNumOrIcon(i), St(stMid, 16), GoldSoft);
         ShadowText(new Rect(px + 152, py + 74, pw - 188, 28), c.cls,
             St(stMid, 15, align: TextAnchor.MiddleLeft), CyanLight);
         ShadowText(new Rect(px + 152, py + 100, pw - 188, 24),
@@ -1284,10 +1363,11 @@ public partial class Game
             ShadowText(valR, Mathf.RoundToInt(vals[k] * 100).ToString(), St(stMid, 15), GoldSoft);
         }
         // nội tại + ultimate: hai hàng kính riêng, chữ inset trong hàng
-        // (bỏ tiền tố "Skill:" thừa trong c.hero để không thành
-        // "ULTIMATE: Skill: ..." như ảnh anh chụp)
+        // (bỏ tiền tố "Skill:"/"Ultimate:" thừa trong c.hero để không
+        // thành "ULTIMATE: Ultimate: ..." như ảnh anh chụp)
         string ult = c.hero ?? "";
         if (ult.StartsWith("Skill: ")) ult = ult.Substring(7);
+        else if (ult.StartsWith("Ultimate: ")) ult = ult.Substring(10);
         var pasR = new Rect(px + 36, py + 278, pw - 72, 40);
         GlassPill(pasR, new Color(.03f, .12f, .26f, .92f), CyanBorder);
         ShadowText(new Rect(pasR.x + 18, pasR.y, pasR.width - 36, pasR.height),

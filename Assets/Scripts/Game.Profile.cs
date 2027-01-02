@@ -32,7 +32,7 @@ public partial class Game
             Circle(r, new Color(.10f, .30f, .58f, 1f));
             var tex = i < 0 ? googleAvatarTex : MenuTex("avatar_char" + i);
             if (tex != null) DrawCircleAvatar(r, tex);
-            else ShadowText(r, i < 0 ? L("Mặc định", "Default") : Chars[i].num,
+            else ShadowText(r, i < 0 ? L("Mặc định", "Default") : CharNumOrIcon(i),
                 St(stMid, i < 0 ? 12 : 22), Color.white);
             if (GUI.Button(r, "", stInvisible)) editAvatar = i;
         }

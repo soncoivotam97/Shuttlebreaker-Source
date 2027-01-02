@@ -14,8 +14,10 @@ using UnityEngine.Networking;
 // Weights/*.bytes, Textures/** (jpg/png). Code/logic mới vẫn cần APK.
 public static class HotStore
 {
-    public const int AppVersionCode = 52; // khớp BuildScript bundleVersionCode
-    public const string AppVersionName = "1.14.1";
+    // Khớp ProjectSettings.asset (bundleVersion/AndroidBundleVersionCode);
+    // BuildScript không ghi đè version nên hai nơi này phải tự khớp.
+    public const int AppVersionCode = 69;
+    public const string AppVersionName = "1.15.0";
     public const string ManifestUrl =
         "https://raw.githubusercontent.com/soncoivotam97/Shuttlebreaker/main/unity-hot.json";
     // Hot v4 (và cũ hơn) làm trắng nhân vật/đen map trên POCO: backdrop alpha
@@ -170,12 +172,25 @@ public static class HotStore
         }
         return null;
     }
+    // Texture roster gốc 0..3 (avatar + nút HERO ultimate) luôn lấy
+    // trong APK: bundle hot cũ còn avatar/skill của hero cũ không
+    // được đè lên Sơn Ca/Hổ Vàng/Anh Bảy/Chị Đại.
+    // Hero dữ liệu 4+ (avatar_char4..., skill_ulti theo heroType
+    // dùng chung bộ 0..3) — avatar 4+ vẫn override bằng hot được.
+    static bool IsRosterTexture(string resPath)
+    {
+        for (int i = 0; i < 4; i++)
+            if (resPath == "Textures/MenuV2/avatar_char" + i ||
+                resPath == "Textures/MenuV2/skill_ulti_" + i) return true;
+        return false;
+    }
     // Texture override: "Textures/char0-0" -> hot/current/Textures/char0-0.(png|jpg)
     public static Texture2D LoadTexture(string resPath)
     {
         if (texCache.TryGetValue(resPath, out var cached) && cached != null) return cached;
         Texture2D tex = null;
-        string file = FindFile(resPath, new[] { ".png", ".jpg", ".jpeg" });
+        string file = IsRosterTexture(resPath) ? null
+            : FindFile(resPath, new[] { ".png", ".jpg", ".jpeg" });
         if (file != null)
         {
             try
@@ -442,9 +457,13 @@ public partial class Game
             for (int i = 0; i < Mathf.Min(cfg.chars.Length, 8); i++)
             {
                 var c = cfg.chars[i]; if (c == null) { if (i >= 4) break; else continue; }
+                // Roster gốc 0..3 (Sơn Ca/Hổ Vàng/Anh Bảy/Chị Đại) cố
+                // định trong APK v1.15.0: config hot cũ mang tên/class/
+                // num/passive/hero/stats/heroType của hero cũ không
+                // được ghi đè làm quay lại roster cũ. Chỉ nhân vật
+                // dữ liệu thêm 4..7 mới áp config như trước.
+                if (i < 4) continue;
                 CharDef def;
-                if (i < 4) def = roster[i];
-                else
                 {
                     // Nhân vật MỚI chỉ bằng dữ liệu: cần đủ model + weights
                     // char4..char7 trong bundle (texture charN-0 nên có).

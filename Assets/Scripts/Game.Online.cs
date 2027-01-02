@@ -45,6 +45,7 @@ public partial class Game
         }
     }
     int mySeat; float hostSeen; bool touched; int lastNetFlightSerial;
+    bool rosterWarned; // đã cảnh báo đối thủ khác bản roster hero (index lệch nghĩa)
     // Ping hiển thị: cập nhật 1 lần/giây. Khách cộng thêm ping của chủ phòng
     // (chủ phòng gửi kèm cuối gói L/S) để ra độ trễ khứ hồi khách <-> chủ phòng.
     int netPingMs = -1, hostPingMs = -1; float pingT;
@@ -78,7 +79,8 @@ public partial class Game
         footKind[me] = kind;
         StartFlightFx(me, shuttlePos, .68f, kind, pendPerfect);
         bool soft = kind == "juggle" || kind == "receive" || kind == "chest";
-        if (!soft) stamina = Mathf.Max(0, stamina - (kind == "fire" || kind == "jump" ? .13f : kind == "spin" ? .08f : .04f));
+        if (!soft) stamina = Mathf.Max(0, stamina - (kind == "fire" || kind == "jump" || kind == "slam" ? .13f
+            : kind == "sweep" ? .10f : kind == "spin" || kind == "cup" || kind == "counter" ? .08f : .04f));
         AddHype(kind == "juggle" ? 3 : 7, false);
         energy = Mathf.Clamp01(energy + .08f);
     }
@@ -129,7 +131,7 @@ public partial class Game
     public void NetCreateRoom()
     {
         const string A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-        netHost = true; netStarted = false; mySeat = 0; netCode = "J";
+        netHost = true; netStarted = false; mySeat = 0; netCode = "J"; rosterWarned = false;
         for (int i = 0; i < 5; i++) netCode += A[Random.Range(0, A.Length)];
         // Mặc định máy chủ Nhật (jp/Tokyo): mã phòng luôn bắt đầu bằng J,
         // khách đọc mã là vào đúng Tokyo. Trước đây mã ngẫu nhiên nên chỉ
@@ -144,7 +146,7 @@ public partial class Game
     {
         string c = netJoinCode.Trim().ToUpperInvariant();
         if (c.Length != 6) { netStatus = "Nhập mã phòng 6 ký tự"; return; }
-        netHost = false; netStarted = false; mySeat = -1; netCode = c; seats.Clear(); kickConfirmId = "";
+        netHost = false; netStarted = false; mySeat = -1; netCode = c; seats.Clear(); kickConfirmId = ""; rosterWarned = false;
         hostSeen = Time.unscaledTime; hostPingMs = -1; netAlert = ""; netWasConnected = false; hostPref = 0; hostRpc = false; netPending.Clear(); lastSnapSeq = -1;
         Net.Connect(netCode);
     }
@@ -233,9 +235,9 @@ public partial class Game
                 var acks = new List<string>();
                 foreach (var kv in lastRpcInputSeq) acks.Add(kv.Key + ":" + kv.Value);
                 Net.Send("L|" + (netStarted ? 1 : 0) + "|" + (netDoubles ? 1 : 0) + "|" + selMap + "|" +
-                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle + "|" + netPingMs + "|" + bestOf + "|" + Net.LocalPlayerRaw + "|1|" + string.Join(";", acks));
+                         maxTouches + "|" + string.Join(";", list) + "|" + selDiff + "|" + selShuttle + "|" + netPingMs + "|" + bestOf + "|" + Net.LocalPlayerRaw + "|1|" + string.Join(";", acks) + "|r115");
             }
-            else Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(MyAvatarUrl) + "|" + Net.LocalPlayerRaw + "|1|" + netPingMs + "|" + lastRpcSnapSeq); // gửi cả trong trận: cập nhật PlayerRef sau reconnect + ack snapshot RPC
+            else Net.Send("H|" + netId + "|" + selChar + "|" + System.Uri.EscapeDataString(playerName) + "|" + System.Uri.EscapeDataString(MyAvatarUrl) + "|" + Net.LocalPlayerRaw + "|1|" + netPingMs + "|" + lastRpcSnapSeq + "|r115"); // gửi cả trong trận: cập nhật PlayerRef sau reconnect + ack snapshot RPC
         }
         if (!netStarted)
         {
@@ -385,7 +387,8 @@ public partial class Game
         if (p.team == 1 && shuttlePos.z > .55f + extra) return false;
         float maxY = (kind == "receive" || kind == "chest" ? 1.58f :
                      kind == "juggle" ? 1.72f :
-                     kind == "jump" || kind == "fire" || kind == "slam" ? 2.15f : 1.90f) + extra;
+                     kind == "jump" || kind == "fire" || kind == "slam" ? 2.15f :
+                     kind == "sweep" || kind == "cup" ? 2.05f : 1.90f) + extra;
         return TouchDistance(p) <= TouchRadius(p, kind) + extra &&
                shuttlePos.y >= .05f && shuttlePos.y <= maxY;
     }
@@ -400,6 +403,8 @@ public partial class Game
             if (k >= 0) seats[k].seen = now;
             if (a[0] == "H" && a.Length > 2)
             {
+                if (!rosterWarned && (a.Length <= 9 || a[9] != "r115"))
+                { rosterWarned = true; Toast("Khách khác phiên bản hero — nên cập nhật cùng bản v1.15"); }
                 if (kickedIds.Contains(a[1])) { if (!netStarted) Net.Send("K|" + a[1] + "|" + netId); return; }
                 int ch = Mathf.Clamp(int.Parse(a[2]), 0, Chars.Length - 1);
                 string nm = a.Length > 3 ? System.Uri.UnescapeDataString(a[3]) : "", pic = a.Length > 4 ? System.Uri.UnescapeDataString(a[4]) : "";
@@ -458,6 +463,10 @@ public partial class Game
                 bool perfect = a.Length > 6 && a[6] == "1";
                 string fxKind = a.Length > 7 ? a[7] : "";
                 int fxHero = -1; if (a.Length > 8) int.TryParse(a[8], out fxHero);
+                // Khách tung ultimate: fxKind gắn "+ulti" để host phát đúng
+                // clip 12_Ultimate, fxKind gốc vẫn dùng cho hiệu ứng bay.
+                string clipOverride = "";
+                if (fxKind.EndsWith("+ulti")) { clipOverride = "ultimate"; fxKind = fxKind.Substring(0, fxKind.Length - 5); }
                 if (kind == "block")
                 {
                     // khách chắn lưới: chủ phòng kiểm tra rồi mới đổi hướng cầu
@@ -471,14 +480,17 @@ public partial class Game
                 }
                 else if (phase == "serve")
                 {
-                    if (serveTeam == p.team && p == Server(p.team)) DoKick(p, target, Mathf.Max(power, .45f), "serve", fxHero, fxKind);
+                    if (serveTeam == p.team && p == Server(p.team)) DoKick(p, target, Mathf.Max(power, .45f), "serve", fxHero, fxKind, clipOverride);
                 }
                 else if (CanPlayerTouch(p, kind) || CanPlayerTouchLag(p, kind, seats[k].ping))
                 {
                     bool soft = kind == "juggle" || kind == "receive" || kind == "chest";
                     if (kind == "jump" || kind == "fire" || kind == "slam") p.jumpV = 4.2f;
+                    else if (kind == "sweep" || kind == "cup") p.jumpV = 3.2f;
                     pendPerfect = perfect;
-                    DoKick(p, soft ? FootPoint(p) : target, soft ? .38f : power, kind, fxHero, fxKind);
+                    // kind sweep/cup/counter/serve đi thẳng qua DoKick như
+                    // host tự đánh: quỹ đạo/FX/clip đồng bộ hai máy.
+                    DoKick(p, soft ? FootPoint(p) : target, soft ? .38f : power, kind, fxHero, fxKind, clipOverride);
                 }
             }
             return;
@@ -498,6 +510,8 @@ public partial class Game
         if (a[0] == "L" && a.Length > 5)
         {
             hostSeen = now;
+            if (!rosterWarned && (a.Length <= 13 || a[13] != "r115"))
+            { rosterWarned = true; Toast("Chủ phòng khác phiên bản hero — nên cập nhật cùng bản v1.15"); }
             if (a.Length > 11 && a[11] == "1" && int.TryParse(a[10], out int hp) && hp > 0) { hostPref = hp; hostRpc = true; }
             if (a.Length > 12)
                 foreach (var item in a[12].Split(';'))

@@ -1005,7 +1005,7 @@ public partial class Game
         {
             // khách chưa đăng nhập: avatar nhân vật đang chọn, cắt tròn
             // vừa khung như avatar Google
-            var charAv = MenuTex("avatar_char" + Mathf.Clamp(selChar, 0, 3));
+            var charAv = selChar >= 0 && selChar <= 3 ? MenuTex("avatar_char" + selChar) : null;
             if (charAv != null) DrawCircleAvatar(av, charAv);
             else
             {
@@ -1261,7 +1261,7 @@ public partial class Game
         var nameSt = new GUIStyle(stBig) { alignment = TextAnchor.MiddleLeft, fontSize = 28 };
         Text(new Rect(px + 20, 88, pw - 120, 40), Chars[selChar].name, nameSt, new Color(1f, .42f, 0f));
         Circle(new Rect(px + pw - 76, 86, 52, 52), Chars[selChar].col);
-        ShadowText(new Rect(px + pw - 76, 86, 52, 52), Chars[selChar].num, stMid, Color.white);
+        ShadowText(new Rect(px + pw - 76, 86, 52, 52), CharNumOrIcon(selChar), stMid, Color.white);
         Text(new Rect(px + 20, 128, pw - 40, 28), Chars[selChar].cls,
             St(stSmall, 15, align: TextAnchor.MiddleLeft), Muted);
         Text(new Rect(px + 20, 150, pw - 40, 24), Chars[selChar].passive,
@@ -1293,7 +1293,7 @@ public partial class Game
         for (int i = 0; i < nChips; i++)
         {
             var r = new Rect(px + 20 + i * (chipW + 6), 322, chipW, 46);
-            if (Chip(r, Chars[i].num, i == selChar, stBtn))
+            if (Chip(r, CharNumOrIcon(i), i == selChar, stBtn))
             { selChar = i; SavePrefs(); BuildShowcase(); }
             Text(new Rect(r.x - 6, r.y + 47, r.width + 12, 20), Chars[i].name,
                 St(stSmall, 12), Muted);
@@ -1943,8 +1943,9 @@ public partial class Game
         if (profileEdit) { DrawProfileEdit(px, pw); return; }
         Circle(new Rect(uiW / 2 - 50, 104, 100, 100), GoldSoft);
         Circle(new Rect(uiW / 2 - 44, 110, 88, 88), Chars[selChar].col);
-        if (MyAvatarTex != null) DrawCircleAvatar(new Rect(uiW / 2 - 44, 110, 88, 88), MyAvatarTex);
-        else ShadowText(new Rect(uiW / 2 - 44, 110, 88, 88), Chars[selChar].num, stBig, Color.white);
+        var profAv = MyAvatarTex ?? (selChar >= 0 && selChar <= 3 ? MenuTex("avatar_char" + selChar) : null);
+        if (profAv != null) DrawCircleAvatar(new Rect(uiW / 2 - 44, 110, 88, 88), profAv);
+        else ShadowText(new Rect(uiW / 2 - 44, 110, 88, 88), CharNumOrIcon(selChar), stBig, Color.white);
         var frameAv = MenuTex("frame_avatar");
         if (frameAv != null)
             GUI.DrawTexture(new Rect(uiW / 2 - 52, 102, 104, 104), frameAv);
@@ -1979,6 +1980,20 @@ public partial class Game
             screen = Scr.Menu;
     }
 
+    // Dòng class màn VS: icon + tên class ngắn, màu hero sáng lên cho đọc trên nền tối
+    string VsClassText(int ci)
+    {
+        int c = Mathf.Clamp(ci, 0, Chars.Length - 1);
+        return (ci >= 0 && ci < CharClassIcons.Length ? CharClassIcons[ci] + " " : "")
+            + CharClassShort(c).ToUpperInvariant();
+    }
+    Color VsClassCol(int ci)
+    {
+        var col = ci >= 0 && ci < CharCardCols.Length ? CharCardCols[ci]
+            : Chars[Mathf.Clamp(ci, 0, Chars.Length - 1)].col;
+        return Color.Lerp(col, Color.white, .45f);
+    }
+
     void DrawVS()
     {
         GUI.color = new Color(.04f, .24f, .47f, .45f);
@@ -1989,6 +2004,11 @@ public partial class Game
         ShadowText(new Rect(40, UH * .38f, uiW * .36f, 56), Chars[selChar].name, stBig, Color.white);
         int opp = players.Count > 1 ? players[1].charIdx : (selChar + 1) % Chars.Length;
         ShadowText(new Rect(uiW * .64f - 40, UH * .38f, uiW * .36f, 56), Chars[opp].name, stBig, Color.white);
+        // class + icon theo màu hero (roster mới), nằm dưới tên, trên dòng mode/map
+        ShadowText(new Rect(40, UH * .38f + 48, uiW * .36f, 24), VsClassText(selChar),
+            St(stMid, 15), VsClassCol(selChar));
+        ShadowText(new Rect(uiW * .64f - 40, UH * .38f + 48, uiW * .36f, 24), VsClassText(opp),
+            St(stMid, 15), VsClassCol(opp));
         var vsSt = new GUIStyle(stLogo) { fontSize = 72 };
         Text(new Rect(uiW / 2 - 150 + 5, UH * .34f + 5, 300, 90), "VS", vsSt, new Color(.91f, .15f, .18f));
         Text(new Rect(uiW / 2 - 150, UH * .34f, 300, 90), "VS", vsSt, Color.white);

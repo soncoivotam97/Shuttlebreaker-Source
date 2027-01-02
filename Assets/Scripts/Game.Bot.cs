@@ -32,8 +32,10 @@ public partial class Game
             botHype = 0; bannerT = 0f; camShake = .2f;
             hitstopT = .045f; Time.timeScale = .08f;
         }
-        if (kind == "fire") p.jumpV = 3.5f * p.jumpStat;
-        DoKick(p, target, power, kind, ulti ? HeroTypeOf(p.charIdx) : -1);
+        if (kind == "fire" || kind == "slam") p.jumpV = 3.5f * p.jumpStat;
+        else if (kind == "sweep" || kind == "cup") p.jumpV = 2.8f * p.jumpStat;
+        DoKick(p, target, power, kind, ulti ? HeroTypeOf(p.charIdx) : -1, "",
+               ulti ? "ultimate" : "");
     }
     public struct BotProfile
     {
@@ -49,9 +51,10 @@ public partial class Game
             perfectChance = selDiff == 0 ? .08f : selDiff == 1 ? .28f : .75f,
             setupTouches = selDiff == 0 ? 2 : 1,
         };
-        if (HeroTypeOf(p.charIdx) == 0) { pr.spinUsage *= 1.5f; pr.aggression *= .9f; }        // Trickster: bẻ xoáy
-        else if (HeroTypeOf(p.charIdx) == 3) { pr.aggression *= .68f; pr.perfectChance += .06f; } // Libero/Defender: chắc chắn
-        else { pr.aggression *= 1.22f; pr.spinUsage *= .7f; pr.perfectChance += .08f; } // Striker: ép đập
+        if (HeroTypeOf(p.charIdx) == 0) { pr.spinUsage *= 1.6f; pr.aggression *= .9f; }        // Sơn Ca: cúp/xoáy kiểm soát
+        else if (HeroTypeOf(p.charIdx) == 3) { pr.aggression *= .68f; pr.perfectChance += .06f; } // Chị Đại: cứu chắc, phản công
+        else if (HeroTypeOf(p.charIdx) == 1) { pr.aggression *= 1.28f; pr.spinUsage *= .7f; pr.perfectChance += .10f; } // Hổ Vàng: ép móc
+        else { pr.aggression *= 1.18f; pr.spinUsage *= .65f; pr.perfectChance += .06f; } // Anh Bảy: ép đập sàn
         pr.aggression = Mathf.Clamp01(pr.aggression);
         pr.spinUsage = Mathf.Clamp01(pr.spinUsage);
         pr.perfectChance = Mathf.Clamp01(pr.perfectChance);
@@ -62,7 +65,7 @@ public partial class Game
     {
         // tốc độ thật theo độ khó (không còn cap nhân chồng làm bot teleport)
         float baseSp = selDiff == 0 ? 2.8f : selDiff == 1 ? 3.6f : 5.10f;
-        float slow = fireZoneT > 0 && p.team == 1 && Vector2.Distance(new Vector2(p.pos.x,p.pos.z), new Vector2(fireZonePos.x,fireZonePos.z)) < 1.25f ? .45f : 1f; // vùng lửa Cháy Lưới
+        float slow = fireZoneT > 0 && p.team != fireZoneTeam && Vector2.Distance(new Vector2(p.pos.x,p.pos.z), new Vector2(fireZonePos.x,fireZonePos.z)) < 1.25f ? .45f : 1f; // vùng sao Anh Bảy làm chậm đội đối thủ
         return baseSp * hotAiSpeedMul * p.speedStat * (p.isMate ? .94f : 1f) * slow;
     }
     float AiAccel(Player p) { return (selDiff == 0 ? 11f : selDiff == 1 ? 16f : 27f) * p.speedStat; }
@@ -211,7 +214,8 @@ public partial class Game
                         if (Mathf.Abs(pendTarget.x) > .5f)
                         {
                             float hitRate = selDiff == 0 ? .50f : selDiff == 1 ? .65f : .80f;
-                            if (pendKind == "spin" || pendKind == "heel") hitRate -= .15f; // đòn khó đọc
+                            if (pendKind == "spin" || pendKind == "heel" || pendKind == "cup" ||
+                                pendKind == "sweep") hitRate -= .15f; // đòn khó đọc: cong/quét ngang
                             p.aiFooled = UnityEngine.Random.value > hitRate;
                             p.aiGuessX = Mathf.Sign(pendTarget.x) * (p.aiFooled ? -.7f : .7f);
                         }
@@ -484,7 +488,9 @@ public partial class Game
             }
             p.aiPlanPos = new Vector3(setup.x, 0, setup.z - dir * .30f);
             p.aiJuggled++;
-            DoKick(p, setup, .36f, "juggle");
+            // tâng cao để dựng móc/quét/cúp, tâng thấp giữ nhịp kiểm soát
+            float jp = UnityEngine.Random.value < (HeroTypeOf(p.charIdx) == 0 ? .45f : .65f) ? .82f : .34f;
+            DoKick(p, setup, jp, "juggle");
             return;
         }
         // 3) Tấn công (chạm >=2 bóng đẹp, hoặc chạm cuối): chọn góc theo
@@ -507,17 +513,33 @@ public partial class Game
         target.x = Mathf.Clamp(target.x, -2.28f, 2.28f);
         target.z = (p.team == 1 ? 1f : -1f) *
                    Mathf.Clamp(Mathf.Abs(target.z), .65f, 4.48f);
-        string kind = botUlti ? "fire"
+        int ht = HeroTypeOf(p.charIdx);
+        // Ultimate theo hero: Sơn Ca cúp cong, Hổ Vàng móc, Anh Bảy đập
+        // cắm sàn (+vùng sao trong FireKick), Chị Đại phản công sau cứu.
+        string kind = botUlti ? (ht == 0 ? "cup" : ht == 2 ? "slam" : ht == 3 ? "counter" : "fire")
             : dropShot ? "kick"
-            : smashChance && power > .66f ? "fire"
-            : selDiff > 0 && (Mathf.Abs(target.x) > 1.2f || HeroTypeOf(p.charIdx) == 0) &&
-              UnityEngine.Random.value < prof.spinUsage ? "spin" : "kick";
+            : firstTouch && selDiff > 0 && shuttlePos.y < 1.05f ? "counter" // phản công ngay chạm đầu
+            : smashChance && power > .66f
+                ? (ht == 2 && UnityEngine.Random.value < .55f ? "slam"
+                 : ht == 0 && UnityEngine.Random.value < .45f ? "cup"
+                 : distNet < 2.1f && UnityEngine.Random.value < .30f ? "sweep" : "fire")
+            : selDiff > 0 && (Mathf.Abs(target.x) > 1.2f || ht == 0) &&
+              UnityEngine.Random.value < prof.spinUsage
+                ? (ht == 0 && highBall && UnityEngine.Random.value < .5f ? "cup" : "spin") : "kick";
+        if (kind == "cup") { power = Mathf.Clamp(power, .52f, .68f); target.z = (p.team == 1 ? 1f : -1f) * UnityEngine.Random.Range(1.4f, 3.6f); } // cúp: độ sâu khó đoán
+        if (kind == "sweep") power = Mathf.Max(power, .80f);
+        if (kind == "counter") power = Mathf.Max(power, .82f);
+        if (kind == "slam") power = Mathf.Max(power, .92f);
         // Skill kết thúc pha tâng, có hồi chiêu
         if (!botUlti && !firstTouch && p.aiSkillCd <= 0)
         {
             p.aiSkillCd = selDiff == 0 ? 16f : selDiff == 1 ? 10f : 4f;
             if (shuttlePos.y > .9f && distNet < 2.6f)
-            { kind = "fire"; power = 1f; }
+            {
+                kind = ht == 0 ? "cup" : ht == 2 ? "slam"
+                     : UnityEngine.Random.value < .35f ? "sweep" : "fire";
+                power = kind == "cup" ? .62f : 1f;
+            }
             else if (foe != null && Mathf.Abs(foe.pos.z) > 3f)
             { kind = "heel"; power = .36f; target.z = (p.team == 1 ? 1f : -1f) * 1.1f; }
             else
@@ -525,7 +547,7 @@ public partial class Game
             // Không banner tên chiêu: vệt/hạt của quả cầu tự thể hiện kiểu đá.
         }
         // Cầu sẽ quá thấp sau 0.30s báo trước: đá thường ngay, khỏi hụt
-        if (p.team == 1 && kind == "fire" &&
+        if (p.team == 1 && (kind == "fire" || kind == "slam") &&
             shuttlePos.y + shuttleVel.y * .3f + .5f * Grav * .09f < .3f)
         {
             kind = "kick"; botUlti = false; bannerT = 0f;
@@ -533,11 +555,11 @@ public partial class Game
         if (p.team == 1) { lastBotTarget = target; hasLastBotTarget = true; }
         // Bước 5: đập lửa của bot đối thủ phải báo trước 0.30s. Trong lúc
         // chờ, cầu vẫn rơi tự nhiên và người chơi chạy tới vòng đỏ.
-        if (p.team == 1 && kind == "fire" && botWarnPlayer == null)
+        if (p.team == 1 && (kind == "fire" || kind == "slam" || botUlti) && botWarnPlayer == null)
         {
             botWarnPlayer = p; botWarnT = .30f; botWarnTarget = target;
             botWarnPower = power; botWarnKind = kind; botWarnUlti = botUlti;
-            banner = botUlti ? "⚠ BOT ULTI SẮP ĐẬP!" : "⚠ MÁY SẮP SIÊU MÓC!";
+            banner = botUlti ? "⚠ BOT SẮP TUNG ULTIMATE!" : kind == "slam" ? "⚠ MÁY SẮP ĐẬP SÀN!" : "⚠ MÁY SẮP SIÊU MÓC!";
             bannerT = .34f; bannerCol = new Color(1f, .42f, .12f);
             return;
         }
@@ -546,7 +568,8 @@ public partial class Game
             botHype = 0; bannerT = 0f; camShake = .2f;
             hitstopT = .045f; Time.timeScale = .08f; // hitstop khoảnh khắc ulti
         }
-        if (kind == "fire") p.jumpV = 3.5f * p.jumpStat;
-        DoKick(p, target, power, kind, botUlti ? HeroTypeOf(p.charIdx) : -1);
+        if (kind == "fire" || kind == "slam") p.jumpV = 3.5f * p.jumpStat;
+        else if (kind == "sweep" || kind == "cup") p.jumpV = 2.8f * p.jumpStat;
+        DoKick(p, target, power, kind, botUlti ? ht : -1, "", botUlti ? "ultimate" : "");
     }
 }

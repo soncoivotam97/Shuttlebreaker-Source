@@ -18,12 +18,12 @@ public partial class Game
         {
             switch (flightFxHero)
             {
-                case 0: // Bé Tia Chớp — Gió Lốc: cyan điện + trắng
+                case 0: // Sơn Ca — Cúp Gió: cyan gió + trắng
                     main = new Color(.15f, .85f, 1f); accent = Color.white; return;
-                case 1: // Bé Mít — Móc Lửa: hồng + cam vàng
-                    main = new Color(1f, .28f, .55f); accent = new Color(1f, .62f, .10f); return;
-                case 2: // Cậu Út — Cháy Lưới: đỏ lửa + vàng
-                    main = new Color(1f, .16f, .04f); accent = new Color(1f, .72f, .08f); return;
+                case 1: // Hổ Vàng — Mãnh Hổ Lộn Nhào: vàng hổ + cam lửa
+                    main = new Color(1f, .72f, .08f); accent = new Color(1f, .38f, .05f); return;
+                case 2: // Anh Bảy — Sao Vàng Cắm Sàn: đỏ + vàng sao
+                    main = new Color(1f, .16f, .04f); accent = new Color(1f, .80f, .10f); return;
                 default: // Chị Đại — Cứu Thần Tốc: ngọc + xanh lá sáng
                     main = new Color(.10f, .95f, .72f); accent = new Color(.55f, 1f, .45f); return;
             }
@@ -46,8 +46,14 @@ public partial class Game
                 main = new Color(1f, .10f, .05f); accent = new Color(1f, .55f, .12f); break;
             case "jump": // đá nhảy: tím
                 main = new Color(.66f, .31f, 1f); accent = new Color(.92f, .78f, 1f); break;
-            case "serve": // giao cầu: vàng sáng
+            case "serve": // phát cầu: vàng sáng
                 main = new Color(1f, .82f, .22f); accent = Color.white; break;
+            case "sweep": // quét ngang: cam vàng quét
+                main = new Color(1f, .58f, .08f); accent = new Color(1f, .90f, .35f); break;
+            case "cup": // cúp cong: cyan tím gió
+                main = new Color(.30f, .75f, 1f); accent = new Color(.72f, .55f, 1f); break;
+            case "counter": // phản công sau cứu: ngọc + cam
+                main = new Color(.08f, .92f, .62f); accent = new Color(1f, .62f, .12f); break;
             default: // đá thường / gót / chuyền: vàng ấm
                 main = new Color(1f, .72f, .18f); accent = new Color(1f, .92f, .55f); break;
         }
@@ -71,6 +77,9 @@ public partial class Game
             case "spin": return "fx_spin";
             case "fire": return "fx_hook";
             case "slam": return "fx_slam";
+            case "sweep": return "fx_hook";   // chưa có texture riêng: mượn vệt móc
+            case "cup": return "fx_spin";     // vệt cong xoáy hợp quỹ đạo cúp
+            case "counter": return "fx_rescue";
             default: return "fx_kick";
         }
     }
@@ -96,10 +105,13 @@ public partial class Game
             kind = "rescue";
         // Ultimate của người chơi: mọi cú chạm trong thời gian buff mang màu hero.
         if (hero < 0 && p == me && heroBuffT > 0f) hero = HeroTypeOf(selChar);
-        // Móc/đập PERFECT của đúng hero (kể cả khách online) là ultimate của họ.
+        // Chiêu PERFECT của đúng hero (kể cả khách online) là ultimate của họ:
+        // Sơn Ca cúp, Hổ Vàng móc, Anh Bảy đập, Chị Đại phản công.
         if (hero < 0 && p != null && perfect &&
-            ((kind == "fire" && HeroTypeOf(p.charIdx) == 1) ||
-             (kind == "slam" && HeroTypeOf(p.charIdx) == 2)))
+            ((kind == "cup" && HeroTypeOf(p.charIdx) == 0) ||
+             (kind == "fire" && HeroTypeOf(p.charIdx) == 1) ||
+             (kind == "slam" && HeroTypeOf(p.charIdx) == 2) ||
+             (kind == "counter" && HeroTypeOf(p.charIdx) == 3)))
             hero = HeroTypeOf(p.charIdx);
         flightFxSerial++;
         // Nhớ chiêu kết thúc của đội mình để xét highlight đúng chiêu.
@@ -132,16 +144,18 @@ public partial class Game
             replay ? (hero >= 0 ? .8f : .55f) : (hero >= 0 ? .45f : .28f), false);
         FlightColors(out Color main, out Color accent);
         int burst = hero >= 0 ? 52 :
-            kind == "slam" ? 46 : kind == "fire" ? 40 : kind == "spin" ? 30 :
+            kind == "slam" ? 46 : kind == "fire" || kind == "sweep" ? 40 :
+            kind == "spin" || kind == "cup" || kind == "counter" ? 32 :
             kind == "rescue" || kind == "block" ? 30 : FlightSoft ? 12 : 20;
         if (perfect) burst += 22;
-        Burst(pos, main, burst, kind == "slam" || kind == "fire" || hero >= 0 ? 4.6f : 2.8f);
-        if (kind == "slam" || kind == "fire" || kind == "rescue" || kind == "block" || hero >= 0)
+        Burst(pos, main, burst, kind == "slam" || kind == "fire" || kind == "sweep" || hero >= 0 ? 4.6f : 2.8f);
+        if (kind == "slam" || kind == "fire" || kind == "sweep" || kind == "counter" ||
+            kind == "rescue" || kind == "block" || hero >= 0)
             Shockwave(pos, accent, hero >= 0 ? 1.7f : kind == "slam" ? 1.55f : 1.15f);
         if (!replay)
         {
             if (kind == "slam" || hero >= 0) camShake = Mathf.Max(camShake, .16f + .12f * flightFxPower);
-            else if (kind == "fire") camShake = Mathf.Max(camShake, .12f);
+            else if (kind == "fire" || kind == "sweep" || kind == "counter") camShake = Mathf.Max(camShake, .12f);
         }
     }
 
@@ -212,6 +226,9 @@ public partial class Game
             case "slam": width = .38f; time = .50f; minSpd = 1.6f; break;
             case "jump": width = .26f; time = .50f; minSpd = 1.6f; break;
             case "serve": width = .16f; time = .46f; minSpd = 1.4f; break;
+            case "sweep": width = .30f; time = .52f; minSpd = 1.6f; break;
+            case "cup": width = .22f; time = .68f; minSpd = 1.0f; break;
+            case "counter": width = .26f; time = .50f; minSpd = 1.6f; break;
             default: width = .14f + .10f * flightFxPower; time = .42f; minSpd = 1.6f; break;
         }
         if (flightFxPerfect) { width *= 1.25f; time *= 1.15f; }
@@ -240,7 +257,8 @@ public partial class Game
         {
             // Chạm đất: đập sàn/móc/ultimate nổ hạt + sóng tại điểm rơi.
             if (!flightFxGroundDone && shuttlePos.y <= .22f && flightFxT > .18f &&
-                (flightFxKind == "slam" || flightFxKind == "fire" || flightFxHero >= 0))
+                (flightFxKind == "slam" || flightFxKind == "fire" || flightFxKind == "sweep" ||
+                 flightFxKind == "counter" || flightFxHero >= 0))
             {
                 flightFxGroundDone = true;
                 FlightColors(out Color main, out Color accent);
@@ -275,6 +293,9 @@ public partial class Game
             case "fire": rate = 118f; break;
             case "slam": rate = 138f; break;
             case "serve": rate = 52f; break;
+            case "sweep": rate = 118f; break;
+            case "cup": rate = 84f; break;
+            case "counter": rate = 108f; break;
             default: rate = 34f + 66f * flightFxPower; break;
         }
         if (flightFxPerfect) rate *= 1.45f;
@@ -287,26 +308,27 @@ public partial class Game
             float size, life;
             Color c = (flightFxEmit % 3f < 1f) ? acc : col;
 
-            if (flightFxHero == 0)
-            {   // Gió Lốc: tia cyan giật ngang như điện/gió cắt
+            if (flightFxHero == 0 || flightFxKind == "cup")
+            {   // Cúp Gió/cúp cầu: tia cyan giật ngang như gió cắt cong
                 float zig = Mathf.Sin(ph * 3.1f) > 0 ? 1f : -1f;
                 off = side * zig * Random.Range(.10f, .24f) + up2 * Random.Range(-.08f, .08f);
                 vel = -fwd * 2.4f + side * zig * 1.5f;
                 size = Random.Range(.07f, .15f); life = .26f;
             }
-            else if (flightFxHero == 1 || flightFxKind == "fire")
-            {   // Móc lửa: lửa hồng/cam bốc lên sau cầu
+            else if (flightFxHero == 1 || flightFxKind == "fire" || flightFxKind == "sweep")
+            {   // Móc/quét: lửa vàng cam bốc lên sau cầu
                 off = -fwd * Random.Range(.04f, .16f) + Random.insideUnitSphere * .07f;
                 vel = -fwd * 1.1f + Vector3.up * Random.Range(.7f, 1.6f) + Random.insideUnitSphere * .35f;
                 size = Random.Range(.11f, .23f); life = .34f;
             }
             else if (flightFxHero == 2 || flightFxKind == "slam")
-            {   // Đập sàn/Cháy Lưới: than lửa đỏ rơi xuống
+            {   // Đập sàn/Sao Vàng: than đỏ vàng rơi xuống
                 off = -fwd * Random.Range(.02f, .14f) + Random.insideUnitSphere * .09f;
                 vel = -fwd * 1.5f + Vector3.down * Random.Range(.8f, 2.0f) + Random.insideUnitSphere * .45f;
                 size = Random.Range(.10f, .24f); life = .38f;
             }
-            else if (flightFxHero == 3 || flightFxKind == "rescue" || flightFxKind == "block")
+            else if (flightFxHero == 3 || flightFxKind == "rescue" || flightFxKind == "block" ||
+                     flightFxKind == "counter")
             {   // Cứu cầu: vòng ngọc xoay quanh cầu
                 off = (side * Mathf.Cos(ph) + up2 * Mathf.Sin(ph)) * .24f;
                 vel = (side * -Mathf.Sin(ph) + up2 * Mathf.Cos(ph)) * 1.15f - fwd * .35f;

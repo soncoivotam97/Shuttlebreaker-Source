@@ -10,7 +10,13 @@ public partial class Game
     // Gốc được đặt lại mỗi frame nên góc xoay không bị cộng dồn.
     void SkillMotion(Player p)
     {
-        bool fire = p.clip == "fire", spin = p.clip == "spin", jump = p.clip == "jump", rescue = p.clip == "rescue" || p.clip == "block";
+        // Hero mới: clip Animator đã có sẵn lộn/quét/cúp thật (ultimate Hổ
+        // Vàng nhào chéo 26° nằm trong clip) — không Flip chồng, không vệt
+        // chân gắn xương cũ (bones=null).
+        if (p.animator != null || p.bones == null || p.bones.Length <= 16) return;
+        bool fire = p.clip == "fire" || p.clip == "slam" || p.clip == "ultimate",
+             spin = p.clip == "spin" || p.clip == "sweep" || p.clip == "cup",
+             jump = p.clip == "jump", rescue = p.clip == "rescue" || p.clip == "block" || p.clip == "counter";
         Flip(p);
         var foot = p.bones[16];
         var trail = foot.GetComponent<TrailRenderer>();
@@ -52,12 +58,13 @@ public partial class Game
 
     static Color SkillColor(string kind) =>
         kind == "slam" ? new Color(1f, .16f, .05f) :
-        kind == "fire" ? new Color(1f, .42f, .06f) :
-        kind == "spin" ? new Color(.15f, .82f, 1f) :
+        kind == "fire" || kind == "sweep" ? new Color(1f, .50f, .06f) :
+        kind == "spin" || kind == "cup" ? new Color(.15f, .82f, 1f) :
         kind == "juggle" ? new Color(.35f, 1f, .55f) :
-        kind == "rescue" || kind == "block" ? new Color(.08f, .92f, .70f) :
+        kind == "rescue" || kind == "block" || kind == "counter" ? new Color(.08f, .92f, .70f) :
         new Color(1f, .74f, .18f);
-    static bool IsSkill(string kind) => kind == "fire" || kind == "slam" || kind == "spin" || kind == "jump" || kind == "kick" || kind == "juggle";
+    static bool IsSkill(string kind) => kind == "fire" || kind == "slam" || kind == "spin" || kind == "jump" ||
+        kind == "kick" || kind == "juggle" || kind == "sweep" || kind == "cup" || kind == "counter";
 
     void BuildAura()
     {
@@ -141,7 +148,7 @@ public partial class Game
         // 2. hạt bay theo quả cầu, riêng từng kiểu đá/ultimate
         UpdateFlightFx(dt);
 
-        // ultimate animation: bóng mờ Gió Lốc, vùng lửa, vòng cứu
+        // ultimate animation: bóng mờ Cúp Gió, vùng sao Anh Bảy, vòng cứu Chị Đại
         if (heroBuffT > 0 && HeroTypeOf(selChar) == 0)
         {
             ghostEmit += dt * 18f;
@@ -151,8 +158,9 @@ public partial class Game
         }
         if (fireZoneT > 0)
         {
-            Shockwave(new Vector3(fireZonePos.x,.08f,fireZonePos.z), new Color(1f,.35f,.05f), 1.15f);
-            for (int i=0;i<3;i++) Spark(fireZonePos + new Vector3(Random.Range(-1f,1f),.1f,Random.Range(-1f,1f)), Vector3.up*Random.Range(.8f,1.8f), new Color(1f,.4f,.05f), .18f, .5f);
+            // vùng sao vàng cắm sàn: sóng + tia sao vàng/đỏ tại điểm rơi
+            Shockwave(new Vector3(fireZonePos.x,.08f,fireZonePos.z), new Color(1f,.72f,.10f), 1.15f);
+            for (int i=0;i<3;i++) Spark(fireZonePos + new Vector3(Random.Range(-1f,1f),.1f,Random.Range(-1f,1f)), Vector3.up*Random.Range(.8f,1.8f), i == 0 ? new Color(1f,.16f,.04f) : new Color(1f,.80f,.10f), .18f, .5f);
         }
         if (rescueRingT > 0)
         {
@@ -160,7 +168,7 @@ public partial class Game
             Spark(me.pos + Vector3.up*.5f, Vector3.up*.6f, new Color(.3f,1f,.75f), .16f, .4f);
         }
         if (heroBuffT > 0 && HeroTypeOf(selChar) == 1)
-            Spark(me.pos + Vector3.up * .8f, Vector3.up, new Color(1f,.45f,.15f), .22f, .4f);
+            Spark(me.pos + Vector3.up * .8f, Vector3.up, new Color(1f,.72f,.08f), .22f, .4f); // Hổ Vàng: tia vàng
 
         for (int i = 0; i < waves.Length; i++)
         {
@@ -216,6 +224,23 @@ public partial class Game
             case "spin":    // bật lên xoay hai vòng, người hơi nghiêng
                 end = .65f; axis = (Vector3.up + tr.forward * .25f).normalized; lift = .22f;
                 angle = Mathf.SmoothStep(0, 720, (t - .06f) / (end - .06f));
+                break;
+            case "sweep":   // quét ngang: xoay người một vòng quét chân
+                end = .60f; axis = (Vector3.up + tr.forward * .35f).normalized; lift = .28f;
+                angle = Mathf.SmoothStep(0, 360, (t - .05f) / (end - .05f));
+                break;
+            case "cup":     // cúp cầu: ngả người vòng qua đầu nhẹ
+                end = .65f; axis = -tr.right; lift = .18f;
+                angle = Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / end)) * 38f; // ngả ra sau rồi hồi
+                break;
+            case "counter": // phản công: bật dậy đá trả nhanh
+                end = .55f; axis = tr.right; lift = .20f;
+                angle = Mathf.SmoothStep(0, 360, t / end);
+                break;
+            case "slam": case "ultimate": // đập sàn/ultimate model cũ: như móc lộn ngược
+                end = .6f; axis = -tr.right; lift = .45f;
+                angle = t < .2f ? Mathf.SmoothStep(0, 160, (t - .04f) / .16f)
+                                : Mathf.SmoothStep(160, 360, (t - .2f) / (end - .2f));
                 break;
             case "rescue":  // lộn nhào về trước để cứu cầu
                 end = p.clipDur; axis = tr.right; lift = .1f;
