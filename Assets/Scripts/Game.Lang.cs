@@ -1,10 +1,11 @@
+using System;
 using System.Collections.Generic;
 
 // Tiếng Trung / Nhật. Mỗi dòng: gốc (Anh hoặc Việt)|中文|日本語
 // Chữ chưa có trong bảng sẽ giữ nguyên.
 public partial class Game
 {
-    public int lang; // 0 Việt, 1 English, 2 中文, 3 日本語
+    [NonSerialized] public int lang; // 0 Việt, 1 English, 2 中文, 3 日本語
 
     void SetLang(int v) { lang = v; langEN = v != 0; SavePrefs(); }
 

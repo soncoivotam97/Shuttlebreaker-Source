@@ -13,10 +13,10 @@ public partial class Game
     const string GoogleRedirect = "com.shuttlebreaker.game:/oauth2redirect";
     // Firebase Console -> Project settings -> General -> Web API Key
     public const string FIREBASE_API_KEY = "AIzaSyDasakYksKLp4Hpm46EggKdO-ozUtM-ts0";
-    public string firebaseUid = "";
+    [NonSerialized] public string firebaseUid = "";
     [Serializable] class FirebaseLogin { public string localId; public string idToken; public string refreshToken; }
-    public string googleName = "", googleEmail = "", googleAvatarUrl = "";
-    public Texture2D googleAvatarTex;
+    [NonSerialized] public string googleName = "", googleEmail = "", googleAvatarUrl = "";
+    [NonSerialized] public Texture2D googleAvatarTex;
     string googleVerifier = "", googleState = "";
     public bool GoogleSignedIn => !string.IsNullOrEmpty(googleEmail);
 

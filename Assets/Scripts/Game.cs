@@ -6,8 +6,26 @@ using UnityEngine;
 
 public partial class Game : MonoBehaviour
 {
+    static Game bootInstance;
+
+    // Main.unity chi la vo scene rong; component Game trong scene cu co the
+    // loi serialization layout (log: Read 32 bytes but expected 392 bytes),
+    // khien Awake/Start/OnGUI khong chay va treo xam truoc Loading.
+    // AfterSceneLoad: neu component scene instantiate duoc thi dung no,
+    // neu khong thi tu tao Game runtime (AddComponent khong doc serialized
+    // layout scene), tranh hai Game trung nhau.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void BootstrapGame()
+    {
+        if (FindAnyObjectByType<Game>() != null) return;
+        var go = new GameObject("GameBootstrap");
+        DontDestroyOnLoad(go);
+        go.AddComponent<Game>();
+        Debug.Log("BOOTSTRAP Game created (scene Game missing/broken)");
+    }
+
     public enum Scr { Loading, Menu, Select, Setup, Settings, Profile, Online, VS, Match, Win }
-    public Scr screen = Scr.Loading;
+    [NonSerialized] public Scr screen = Scr.Loading;
     public static string ShotMode = ""; public static string ShotOut = "";
 
     public class CharDef
@@ -69,26 +87,26 @@ public partial class Game : MonoBehaviour
     public static readonly string[] ModeNames = { "1v1 với máy", "2v2 với máy", "Online phòng bạn bè" };
 
     // settings / profile (persisted)
-    public int selChar, selOutfit, selShuttle, selMap, selMode, selDiff, maxTouches;
-    public bool swipeMode, showButtons, soundOn, musicOn, langEN, replayOn, vibrateOn;
-    public float musicVol = .8f, sfxVol = .9f; // slider âm lượng nhạc / hiệu ứng 0..1
-    public int touchMode; // 0 Cổ điển (chỉ nút, tắt vuốt chạm) · 1 Vuốt chạm một ngón + 1 nút HERO
+    [NonSerialized] public int selChar, selOutfit, selShuttle, selMap, selMode, selDiff, maxTouches;
+    [NonSerialized] public bool swipeMode, showButtons, soundOn, musicOn, langEN, replayOn, vibrateOn;
+    [NonSerialized] public float musicVol = .8f, sfxVol = .9f; // slider âm lượng nhạc / hiệu ứng 0..1
+    [NonSerialized] public int touchMode; // 0 Cổ điển (chỉ nút, tắt vuốt chạm) · 1 Vuốt chạm một ngón + 1 nút HERO
     public bool ButtonsOn => touchMode == 0 && showButtons; // bật nút thì tắt vuốt/tap điều khiển, tránh xung đột
     public static readonly string[] TouchModeNames = { "Cổ điển", "Vuốt thông minh" };
-    public int quality; // 0 low 1 med 2 high
+    [NonSerialized] public int quality; // 0 low 1 med 2 high
     // góc nhìn camera trong trận: 0 cao toàn sân · 1 gần thấp · 2 trên cao · 3 chéo sân
-    public int camView;
-    public float camHeight = .5f, camDist = .5f; // slider tinh chỉnh 0..1
-    public float btnScale = .5f, btnOffX = .5f, btnOffY = .5f; // chỉnh cụm nút trong Cài đặt
-    public float btnAlpha = 1f; // độ đậm nút 0.25..1 (slider Độ trong suốt)
+    [NonSerialized] public int camView;
+    [NonSerialized] public float camHeight = .5f, camDist = .5f; // slider tinh chỉnh 0..1
+    [NonSerialized] public float btnScale = .5f, btnOffX = .5f, btnOffY = .5f; // chỉnh cụm nút trong Cài đặt
+    [NonSerialized] public float btnAlpha = 1f; // độ đậm nút 0.25..1 (slider Độ trong suốt)
     // chỉnh RIÊNG từng nút (thứ tự BtnLayout: kick,juggle,spin,rescue,hero):
     // lệch vị trí theo đơn vị UI + cỡ riêng 0..1 (.5 = 100%)
-    public float[] btnPerX = new float[5], btnPerY = new float[5];
-    public float[] btnPerSz = { .5f, .5f, .5f, .5f, .5f };
+    [NonSerialized] public float[] btnPerX = new float[5], btnPerY = new float[5];
+    [NonSerialized] public float[] btnPerSz = { .5f, .5f, .5f, .5f, .5f };
     public static readonly string[] CamViewNames = { "Cao toàn sân", "Gần thấp", "Trên cao", "Chéo sân" };
     public static readonly string[] CamViewNamesEn = { "High full court", "Low close", "Top down", "Diagonal" };
-    public string playerName; public int level, xp, wins, matches;
-    public bool settingsFromMatch;
+    [NonSerialized] public string playerName; public int level, xp, wins, matches;
+    [NonSerialized] public bool settingsFromMatch;
 
     Camera cam; Light sun; GameObject mapRoot, shuttleGo, refRoot, refChair;
     int builtMap = -1; // map đang dựng trong cảnh, để chốt khớp selMap khi vào trận
@@ -157,21 +175,21 @@ public partial class Game : MonoBehaviour
     List<Player> players = new List<Player>();
     Player me;
     // match state
-    public int scoreMe, scoreAi, touches, lastTouchTeam = -1, rallyHits;
-    public int bestOf = 1, setsMe, setsAi; // BO1 / BO3 và số ván đã thắng
+    [NonSerialized] public int scoreMe, scoreAi, touches, lastTouchTeam = -1, rallyHits;
+    [NonSerialized] public int bestOf = 1, setsMe, setsAi; // BO1 / BO3 và số ván đã thắng
     int preSetsMe, preSetsAi; // số ván trước điểm đang diễn ra
-    public string phase = "idle"; // serve, rally, point, over
+    [NonSerialized] public string phase = "idle"; // serve, rally, point, over
     float phaseT; int serveTeam; bool serveWhistled; // chưa thổi còi thì chưa được giao/tâng
     Vector3 shuttlePos, shuttleVel; bool shuttleLive;
     float shuttleSpin, curveAmt;
     Quaternion shuttleRot = Quaternion.identity; // hướng đế cầu (lật theo bay)
     string banner = ""; float bannerT; Color bannerCol = Color.white;
-    public float stamina = 1, energy = .5f, hype;
-    public int combo; public float comboT, heroCd, heroBuffT;
-    public Vector2 wind; float windT, windTargetX, windTargetZ;
+    [NonSerialized] public float stamina = 1, energy = .5f, hype;
+    [NonSerialized] public int combo; public float comboT, heroCd, heroBuffT;
+    [NonSerialized] public Vector2 wind; float windT, windTargetX, windTargetZ;
     float dashT; Vector3 dashDest; bool dashRescue;
-    float lastLeftTapT = -9; bool pendPerfect; public bool aimAssistOn;
-    public string lastReceiveKind = "";
+    float lastLeftTapT = -9; bool pendPerfect; [NonSerialized] public bool aimAssistOn;
+    [NonSerialized] public string lastReceiveKind = "";
     float[] skillCd = new float[4];
     // combo 5 nút + ultimate
     string comboKind = ""; float comboWindow, spinPrimeT, rescuePrimeT, curveNextT;
@@ -186,12 +204,12 @@ public partial class Game : MonoBehaviour
     Player pendPlayer; Vector3 pendTarget; float pendPower, pendT; string pendKind; int pendHero = -1; string pendFxKind = "";
     float juggleBufferT; // tap sớm: chờ cầu rơi tới chân rồi tự tâng
     // aim swipe
-    public bool aiming; public Vector2 aimStart, aimCur; public Vector3 aimTarget; public float aimPower;
+    [NonSerialized] public bool aiming; public Vector2 aimStart, aimCur; public Vector3 aimTarget; public float aimPower;
     Vector2 aimSmoothCur; Vector3 aimTargetRaw; bool aimSnap; // vuốt mượt, chống giật khi trúng bot
-    public string chargeKind = ""; float chargeT;
+    [NonSerialized] public string chargeKind = ""; float chargeT;
     readonly List<Vector2> aimPath = new List<Vector2>(); // đường vuốt để nhận vuốt cong xoáy
     // joystick
-    public bool joyActive; public Vector2 joyBase, joyCur; int joyPointer = -1, aimPointer = -1;
+    [NonSerialized] public bool joyActive; public Vector2 joyBase, joyCur; int joyPointer = -1, aimPointer = -1;
     float loadT;
     bool bootWorldDone;
     GameObject showcase, showcase2; Transform[] showcaseBones, showcase2Bones; float showcaseRot, showcaseVel;
@@ -202,7 +220,7 @@ public partial class Game : MonoBehaviour
     // Cú chạm cuối của đội mình (kể cả đồng đội/ultimate) để xét highlight
     // đúng chiêu vừa đánh, không chỉ fire/jump của riêng người chơi.
     string lastShotKind = ""; float lastShotPower; int lastShotHero = -1; bool lastShotPerfect;
-    public float highlightT;
+    [NonSerialized] public float highlightT;
     int cutStage = -1; float cutStageT; Vector3 cutFocus; int cutTeam; string cutWhy = "";
     bool cutHighlight; float cutElapsed; bool cutSkipArmed; bool cutCamSnap;
     // replay recording ring (30 Hz) of shuttle + players during serve/rally
@@ -231,7 +249,7 @@ public partial class Game : MonoBehaviour
     // v1.5.9 (chọn lọc từ 2 txt anh gửi): profile bot theo độ khó+class,
     // HYPE/ulti của bot, squash-stretch + trail theo tốc độ của cầu.
     // Vật lý StepShuttle v1.5.8 giữ nguyên (drag bậc hai tốt hơn txt).
-    public float botHype;
+    [NonSerialized] public float botHype;
     Vector3 shuttleSquash = Vector3.one; TrailRenderer shuttleTrail;
     const float ShuttleSize = .72f; // cỡ quả cầu: đổi số này nếu muốn to/nhỏ hơn
     const float ServeLineZ = 4.3f;   // giao cầu phải đứng sau vạch cuối sân (4.2)
@@ -239,8 +257,8 @@ public partial class Game : MonoBehaviour
     const float OverPower = .92f;    // mạnh hơn mức này (tự ngắm) thì cầu bay ra ngoài
     bool shotDone;
     // online friend room (real, MQTT broker relay, host authoritative)
-    public bool netHost, netStarted; public string netCode = "", netJoinCode = "";
-    public string netStatus = ""; int remoteChar = 1; float netTimer, netHelloT;
+    [NonSerialized] public bool netHost, netStarted; public string netCode = "", netJoinCode = "";
+    [NonSerialized] public string netStatus = ""; int remoteChar = 1; float netTimer, netHelloT;
     ParticleSystem snowPs;
     static Texture2D softDot, flakeTex;
     static Texture2D FlakeTex() // bông tuyết 6 cánh mềm
@@ -297,6 +315,12 @@ public partial class Game : MonoBehaviour
 
     void Awake()
     {
+        if (bootInstance != null && bootInstance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        bootInstance = this;
         screen = Scr.Loading;
         Debug.Log("AWAKE START");
         var bootArgs = Environment.GetCommandLineArgs();
@@ -3162,7 +3186,7 @@ public partial class Game : MonoBehaviour
             audioSrc.PlayOneShot(kickHard, (.55f + power * .45f) * sfxVol);
         }
     }
-    public string updateUrl = ""; public bool updateChecking;
+    [NonSerialized] public string updateUrl = ""; public bool updateChecking;
     public void CheckGithubUpdate()
     {
         if (updateUrl != "") { Application.OpenURL(updateUrl); return; }

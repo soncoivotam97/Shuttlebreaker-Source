@@ -17,11 +17,9 @@ using UnityEngine;
 // position/rotation (dung ghi de localScale, scale da tinh theo targetHeight).
 public partial class Game
 {
-    // v1.15.2 isolation: HeroesNew is removed from Resources because
-    // v1.15.0/v1.15.1 hang before Loading on both test phones. Keep the
-    // roster/combo code, but use the old Glb fallback models until the
-    // FBX/controller assets are re-imported and verified in Unity.
-    public const bool EnableNewHeroModels = false;
+    // v1.15.3: logcat xac nhan den man hinh do component Game loi
+    // serialization layout, khong phai HeroesNew. Bat lai model hero moi.
+    public const bool EnableNewHeroModels = true;
     static readonly string[] NewHeroIds = { "SonCa", "HoVang", "AnhBay" };
 
     // Chieu cao trong game o scale prefab goc (Son Ca 1.0 / Ho Vang 0.78 / Anh Bay 1.18).

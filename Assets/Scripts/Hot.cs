@@ -16,8 +16,8 @@ public static class HotStore
 {
     // Khớp ProjectSettings.asset (bundleVersion/AndroidBundleVersionCode);
     // BuildScript không ghi đè version nên hai nơi này phải tự khớp.
-    public const int AppVersionCode = 71;
-    public const string AppVersionName = "1.15.2";
+    public const int AppVersionCode = 72;
+    public const string AppVersionName = "1.15.3";
     public const string ManifestUrl =
         "https://raw.githubusercontent.com/soncoivotam97/Shuttlebreaker/main/unity-hot.json";
     // Hot v4 (và cũ hơn) làm trắng nhân vật/đen map trên POCO: backdrop alpha
@@ -370,8 +370,8 @@ public static class HotStore
 
 public partial class Game
 {
-    public bool hotChecking;
-    public string hotStatus = "";
+    [NonSerialized] public bool hotChecking;
+    [NonSerialized] public string hotStatus = "";
     float hotGravity = -8.6f, hotTerminal = 3.7f, hotDragUp = .13f, hotDragDown = 2.4f;
     float hotWindScale = 1f, hotPlayerSpeedMul = 1f, hotAiSpeedMul = 1f, hotHypeGainMul = 1f;
     // snapshot mặc định để áp config mới đè sạch (không cộng dồn)

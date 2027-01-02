@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
@@ -53,7 +54,7 @@ public partial class Game
     // Banner mất kết nối: hiện liên tục tới khi nối lại được, không chờ im lặng.
     string netAlert = ""; bool netWasConnected;
     const float IdleLimit = 10f;
-    public bool netDoubles = true;
+    [NonSerialized] public bool netDoubles = true;
     bool Doubles => selMode == 1 || (selMode == 2 && netDoubles);
     static string F(float v) => v.ToString("F2", CultureInfo.InvariantCulture);
     static float P(string s) => float.Parse(s, CultureInfo.InvariantCulture);
@@ -132,7 +133,7 @@ public partial class Game
     {
         const string A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         netHost = true; netStarted = false; mySeat = 0; netCode = "J"; rosterWarned = false;
-        for (int i = 0; i < 5; i++) netCode += A[Random.Range(0, A.Length)];
+        for (int i = 0; i < 5; i++) netCode += A[UnityEngine.Random.Range(0, A.Length)];
         // Mặc định máy chủ Nhật (jp/Tokyo): mã phòng luôn bắt đầu bằng J,
         // khách đọc mã là vào đúng Tokyo. Trước đây mã ngẫu nhiên nên chỉ
         // ~1/31 phòng vào Tokyo, còn lại vòng Singapore (asia) làm 2 máy
