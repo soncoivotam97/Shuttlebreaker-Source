@@ -292,9 +292,50 @@ public static class Glb
     public static GameObject BuildCharacter(string modelName, Texture2D tex, float heightUnits,
         bool isRef, out Transform[] bones, Material matOverride = null)
     {
-        if (!cache.ContainsKey(modelName))
+        try { return BuildCharacterInner(modelName, tex, heightUnits, isRef, out bones, matOverride); }
+        catch (Exception e)
+        {
+            Debug.LogError("GLB BuildCharacter failed " + modelName + ": " + e.Message);
+            cache.Remove(modelName); wcache.Remove(modelName);
+            if (modelName != "char0")
+            {
+                try { return BuildCharacterInner("char0", tex, heightUnits, isRef, out bones, matOverride); }
+                catch (Exception e2) { Debug.LogError("GLB fallback char0 failed: " + e2.Message); }
+            }
+            // Placeholder cuối: vẫn có root + đủ 21 xương để menu/lobby/trận
+            // không chết vì model thiếu/hỏng (hot-data hoặc Resources).
+            var root = new GameObject(modelName + "-placeholder");
+            var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            body.name = "mesh"; body.transform.SetParent(root.transform, false);
+            body.transform.localPosition = new Vector3(0, .5f, 0);
+            body.transform.localScale = new Vector3(.42f, .5f, .42f);
+            UnityEngine.Object.Destroy(body.GetComponent<Collider>());
+            var sh = Shader.Find("Standard") ?? Shader.Find("Sprites/Default");
+            var mat = matOverride != null ? matOverride : new Material(sh);
+            if (matOverride == null && tex != null) mat.mainTexture = tex;
+            body.GetComponent<Renderer>().sharedMaterial = mat;
+            bones = new Transform[NB];
+            for (int i = 0; i < NB; i++)
+            {
+                var bone = new GameObject(BoneNames[i]);
+                bone.transform.SetParent(root.transform, false);
+                bone.transform.localPosition = BonePos[i] + Vector3.up * .5f;
+                bones[i] = bone.transform;
+            }
+            root.transform.localScale = Vector3.one * Mathf.Max(.01f, heightUnits);
+            return root;
+        }
+    }
+    static GameObject BuildCharacterInner(string modelName, Texture2D tex, float heightUnits,
+        bool isRef, out Transform[] bones, Material matOverride = null)
+    {
+        if (string.IsNullOrEmpty(modelName)) throw new ArgumentException("modelName empty");
+        if (!cache.ContainsKey(modelName) || cache[modelName] == null ||
+            cache[modelName].pos == null || cache[modelName].pos.Length == 0)
         {
             var modelBytes = HotStore.LoadBytes("Models/" + modelName + ".bytes", "Models/" + modelName);
+            if (modelBytes == null || modelBytes.Length < 32)
+                throw new InvalidOperationException("missing model bytes " + modelName);
             Debug.Log("GLB parse start " + modelName); cache[modelName] = Parse(modelBytes); Debug.Log("GLB parsed " + modelName);
             var wb = HotStore.LoadBytes("Weights/" + modelName + ".bytes", "Weights/" + modelName);
             Debug.Log("GLB weights " + modelName + " null=" + (wb==null) + " len=" + (wb==null?-1:wb.Length) + " need=" + (cache[modelName].pos.Length*20));
@@ -388,7 +429,7 @@ public static class Glb
         if (matOverride != null) smr.sharedMaterial = matOverride;
         else
         {
-            var mat = new Material(Shader.Find("Standard"));
+            var mat = new Material(Shader.Find("Standard") ?? Shader.Find("Sprites/Default"));
             mat.mainTexture = tex;
             mat.SetFloat("_Glossiness", .32f);
             mat.SetFloat("_Metallic", 0f);

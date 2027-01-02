@@ -7,7 +7,7 @@ public partial class Game
 {
     [NonSerialized] public int lang; // 0 Việt, 1 English, 2 中文, 3 日本語
 
-    void SetLang(int v) { lang = v; langEN = v != 0; SavePrefs(); }
+    void SetLang(int v) { lang = UnityEngine.Mathf.Clamp(v, 0, 3); langEN = lang != 0; SavePrefs(); }
 
     // Ảnh nút theo ngôn ngữ: btn_xxx_zh / btn_xxx_ja, thiếu thì dùng ảnh tiếng Anh
     UnityEngine.Texture2D LangTex(string en, string vi)
@@ -19,7 +19,7 @@ public partial class Game
 
     public string Tr(string s)
     {
-        if (lang < 2 || string.IsNullOrEmpty(s)) return s;
+        if (lang < 2 || lang > 3 || string.IsNullOrEmpty(s)) return s;
         if (words == null)
         {
             words = new Dictionary<string, string[]>();

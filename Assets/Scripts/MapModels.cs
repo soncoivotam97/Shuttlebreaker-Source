@@ -67,7 +67,8 @@ public static class MapModels
         if (leafShader == null)
             leafShader = Resources.Load<Shader>("Shaders/LeafCutout")
                 ?? Shader.Find("DaCau/LeafCutout")
-                ?? Shader.Find("Unlit/Transparent Cutout");
+                ?? Shader.Find("Unlit/Transparent Cutout")
+                ?? Shader.Find("Sprites/Default");
         var m = new Material(leafShader);
         m.mainTexture = Tex(card);
         m.color = Color.white;
@@ -1236,7 +1237,8 @@ public static class MapModels
         if (leafShader == null)
             leafShader = Resources.Load<Shader>("Shaders/LeafCutout")
                 ?? Shader.Find("DaCau/LeafCutout")
-                ?? Shader.Find("Unlit/Transparent Cutout");
+                ?? Shader.Find("Unlit/Transparent Cutout")
+                ?? Shader.Find("Sprites/Default");
         var m = new Material(leafShader);
         if (tex != null) m.mainTexture = Tex(tex);
         m.color = tint; m.SetFloat("_Cutoff", .38f); m.renderQueue = 2450;

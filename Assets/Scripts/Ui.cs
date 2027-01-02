@@ -777,6 +777,7 @@ public partial class Game
     readonly Dictionary<string, float> menuTexRetry = new Dictionary<string, float>();
     Texture2D MenuTex(string n)
     {
+        if (string.IsNullOrEmpty(n)) return null;
         if (menuTex.TryGetValue(n, out var t))
         {
             if (t != null) return t;

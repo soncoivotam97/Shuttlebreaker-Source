@@ -16,8 +16,8 @@ public static class HotStore
 {
     // Khớp ProjectSettings.asset (bundleVersion/AndroidBundleVersionCode);
     // BuildScript không ghi đè version nên hai nơi này phải tự khớp.
-    public const int AppVersionCode = 72;
-    public const string AppVersionName = "1.15.3";
+    public const int AppVersionCode = 73;
+    public const string AppVersionName = "1.15.4";
     public const string ManifestUrl =
         "https://raw.githubusercontent.com/soncoivotam97/Shuttlebreaker/main/unity-hot.json";
     // Hot v4 (và cũ hơn) làm trắng nhân vật/đen map trên POCO: backdrop alpha
@@ -187,6 +187,7 @@ public static class HotStore
     // Texture override: "Textures/char0-0" -> hot/current/Textures/char0-0.(png|jpg)
     public static Texture2D LoadTexture(string resPath)
     {
+        if (string.IsNullOrEmpty(resPath)) return null;
         if (texCache.TryGetValue(resPath, out var cached) && cached != null) return cached;
         Texture2D tex = null;
         string file = IsRosterTexture(resPath) ? null
@@ -222,6 +223,7 @@ public static class HotStore
     // Model/weights override: "Models/char0.bytes"
     public static byte[] LoadBytes(string relPath, string resPath)
     {
+        if (string.IsNullOrEmpty(relPath) || string.IsNullOrEmpty(resPath)) return null;
         if (byteCache.TryGetValue(relPath, out var cached)) return cached;
         byte[] data = null;
         string file = FindFile(relPath, new[] { "" });

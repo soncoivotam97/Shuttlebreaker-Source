@@ -5,7 +5,9 @@ public static class World
 {
     public static Material Mat(Color c, float gloss = .25f, Texture2D tex = null)
     {
-        var m = new Material(Shader.Find("Standard"));
+        var sh = Shader.Find("Standard") ?? Shader.Find("Sprites/Default")
+            ?? Shader.Find("Unlit/Texture");
+        var m = new Material(sh);
         m.color = c; m.SetFloat("_Glossiness", gloss); m.SetFloat("_Metallic", 0f);
         if (tex != null) m.mainTexture = tex;
         return m;
@@ -869,7 +871,8 @@ public static class World
         go.transform.SetParent(root, false);
         go.transform.localPosition = new Vector3(0, 0, -30f);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
-        var sh = Shader.Find("Unlit/Transparent") ?? Shader.Find("Standard");
+        var sh = Shader.Find("Unlit/Transparent") ?? Shader.Find("Standard")
+            ?? Shader.Find("Sprites/Default");
         var mat = new Material(sh); mat.SetInt("_ZWrite", 0); mat.renderQueue = 1000;
         var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = mat;
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

@@ -17,11 +17,15 @@ public partial class Game : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void BootstrapGame()
     {
-        if (FindAnyObjectByType<Game>() != null) return;
-        var go = new GameObject("GameBootstrap");
-        DontDestroyOnLoad(go);
-        go.AddComponent<Game>();
-        Debug.Log("BOOTSTRAP Game created (scene Game missing/broken)");
+        try
+        {
+            if (FindAnyObjectByType<Game>() != null) return;
+            var go = new GameObject("GameBootstrap");
+            DontDestroyOnLoad(go);
+            go.AddComponent<Game>();
+            Debug.Log("BOOTSTRAP Game created (scene Game missing/broken)");
+        }
+        catch (Exception e) { Debug.LogError("BOOTSTRAP Game failed: " + e); }
     }
 
     public enum Scr { Loading, Menu, Select, Setup, Settings, Profile, Online, VS, Match, Win }
@@ -61,6 +65,7 @@ public partial class Game : MonoBehaviour
     public static CharDef[] Chars = CloneChars(BuiltinChars);
     public static CharDef[] CloneChars(CharDef[] src)
     {
+        if (src == null || src.Length == 0) return new CharDef[0];
         var r = new CharDef[src.Length];
         for (int i = 0; i < src.Length; i++)
         {
@@ -301,7 +306,8 @@ public partial class Game : MonoBehaviour
     // alpha-blended particle material: texture alpha shapes the sprite (round/flake, never square)
     static Material ParticleMat(Texture2D tex)
     {
-        var sh = Shader.Find("Unlit/Transparent") ?? Shader.Find("Particles/Standard Unlit");
+        var sh = Shader.Find("Unlit/Transparent") ?? Shader.Find("Particles/Standard Unlit")
+            ?? Shader.Find("Sprites/Default") ?? Shader.Find("Standard");
         var m = new Material(sh);
         m.mainTexture = tex;
         m.color = Color.white;
@@ -389,6 +395,8 @@ public partial class Game : MonoBehaviour
     {
         if (bootWorldDone) return;
         bootWorldDone = true;
+        try
+        {
             audioSrc = gameObject.AddComponent<AudioSource>();
             var musicGo = new GameObject("Music");
             musicGo.transform.SetParent(transform, false);
@@ -494,7 +502,9 @@ public partial class Game : MonoBehaviour
             else if (ShotMode == "select") screen = Scr.Select;
             else if (ShotMode == "menu") screen = Scr.Menu;
             if (ShotMode != "") { sun.shadows = LightShadows.None; QualitySettings.antiAliasing = 0; }
-        HotStore.MarkBootOk();
+        }
+        catch (Exception e) { Debug.LogError("BOOT world failed, menu fallback: " + e); }
+        try { HotStore.MarkBootOk(); } catch (Exception e) { Debug.LogError("BOOT MarkBootOk failed: " + e); }
         Debug.Log("AWAKE DONE screen=" + screen);
     }
     void Start()
@@ -559,11 +569,14 @@ public partial class Game : MonoBehaviour
 
     void LoadPrefs()
     {
-        selChar = Mathf.Clamp(PlayerPrefs.GetInt("char", 0), 0, 7); // kẹp lại sau ApplyHotConfig selOutfit = PlayerPrefs.GetInt("outfit", 0);
-        selShuttle = PlayerPrefs.GetInt("shuttle", 0);
+        selChar = Mathf.Clamp(PlayerPrefs.GetInt("char", 0), 0, 7); // kẹp lại sau ApplyHotConfig
+        selOutfit = Mathf.Clamp(PlayerPrefs.GetInt("outfit", 0), 0, OutfitNames.Length - 1);
+        selShuttle = Mathf.Clamp(PlayerPrefs.GetInt("shuttle", 0), 0, ShuttleNames.Length - 1);
         selMap = Mathf.Clamp(PlayerPrefs.GetInt("map", 0), 0, World.Themes.Length - 1);
-        selMode = Mathf.Min(PlayerPrefs.GetInt("mode", 0), 1); selDiff = PlayerPrefs.GetInt("diff", 1);
+        selMode = Mathf.Clamp(PlayerPrefs.GetInt("mode", 0), 0, 1);
+        selDiff = Mathf.Clamp(PlayerPrefs.GetInt("diff", 1), 0, DiffNames.Length - 1);
         maxTouches = PlayerPrefs.GetInt("touches", 5);
+        if (maxTouches != 0 && maxTouches != 3 && maxTouches != 5 && maxTouches != 6) maxTouches = 5;
         bestOf = PlayerPrefs.GetInt("bestOf", 1) == 3 ? 3 : 1;
         swipeMode = PlayerPrefs.GetInt("swipe", 1) == 1;
         showButtons = PlayerPrefs.GetInt("buttons", 1) == 1;
@@ -571,11 +584,11 @@ public partial class Game : MonoBehaviour
         musicOn = PlayerPrefs.GetInt("music", 1) == 1;
         musicVol = PlayerPrefs.GetFloat("musicVol", .8f);
         sfxVol = PlayerPrefs.GetFloat("sfxVol", .9f);
-        lang = PlayerPrefs.GetInt("lang", 0); langEN = lang != 0;
+        lang = Mathf.Clamp(PlayerPrefs.GetInt("lang", 0), 0, 3); langEN = lang != 0;
         replayOn = PlayerPrefs.GetInt("replay", 1) == 1;
         vibrateOn = PlayerPrefs.GetInt("vibrate", 1) == 1;
-        quality = PlayerPrefs.GetInt("quality", 1);
-        touchMode = PlayerPrefs.GetInt("touchMode", 0);
+        quality = Mathf.Clamp(PlayerPrefs.GetInt("quality", 1), 0, 2);
+        touchMode = Mathf.Clamp(PlayerPrefs.GetInt("touchMode", 0), 0, TouchModeNames.Length - 1);
         camView = Mathf.Clamp(PlayerPrefs.GetInt("camView", 0), 0, 3);
         camHeight = Mathf.Clamp01(PlayerPrefs.GetFloat("camHeight", .5f));
         camDist = Mathf.Clamp01(PlayerPrefs.GetFloat("camDist", .5f));
@@ -590,8 +603,11 @@ public partial class Game : MonoBehaviour
             btnPerSz[i] = Mathf.Clamp01(PlayerPrefs.GetFloat("btnPerSz" + i, .5f));
         }
         playerName = PlayerPrefs.GetString("name", "Khách");
-        level = PlayerPrefs.GetInt("level", 1); xp = PlayerPrefs.GetInt("xp", 0);
-        wins = PlayerPrefs.GetInt("wins", 0); matches = PlayerPrefs.GetInt("matches", 0);
+        if (string.IsNullOrEmpty(playerName)) playerName = "Khách";
+        level = Mathf.Max(1, PlayerPrefs.GetInt("level", 1));
+        xp = Mathf.Max(0, PlayerPrefs.GetInt("xp", 0));
+        wins = Mathf.Max(0, PlayerPrefs.GetInt("wins", 0));
+        matches = Mathf.Max(0, PlayerPrefs.GetInt("matches", 0));
     }
     public void SavePrefs()
     {
@@ -1541,6 +1557,7 @@ public partial class Game : MonoBehaviour
 
 	private void UpdateCamera(float dt)
 	{
+		if (cam == null) return;
 		float wantFov = screen == Scr.Select ? 38f : 42f;
 		if (screen != Scr.Select) selZoom = 1f;
 		Vector3 b;
@@ -1687,7 +1704,9 @@ public partial class Game : MonoBehaviour
 
 	private void SetBone(Transform[] bones, string name, float x, float y, float z)
 	{
-		bones[Glb.BI(name)].localRotation = Quaternion.Euler(x, y, z);
+		int i = Glb.BI(name);
+		if (bones == null || i < 0 || i >= bones.Length || bones[i] == null) return;
+		bones[i].localRotation = Quaternion.Euler(x, y, z);
 	}
 
 	private void UpdateMatch(float dt)
@@ -2692,7 +2711,23 @@ public partial class Game : MonoBehaviour
 
 
     // ---------- animation ----------
-    static readonly Dictionary<string, (float t, Pose p)[]> Clips = BuildClips();
+    static readonly Dictionary<string, (float t, Pose p)[]> Clips = BuildClipsSafe();
+    static Dictionary<string, (float, Pose)[]> BuildClipsSafe()
+    {
+        try { return BuildClips(); }
+        catch (Exception e)
+        {
+            Debug.LogError("BuildClips failed, minimal clips fallback: " + e);
+            var one = new[] { (0f, P()), (.5f, P()) };
+            return new Dictionary<string, (float, Pose)[]>
+            {
+                ["kick"] = one, ["juggle"] = one, ["juggleL"] = one,
+                ["fire"] = one, ["slam"] = one, ["ultimate"] = one,
+                ["serve"] = one, ["pass"] = one, ["receive"] = one,
+                ["celebrate"] = one, ["lose"] = one,
+            };
+        }
+    }
     static Pose P(float hipY = 0, float lean = 0, float roll = 0, float twist = 0, float headP = 0,
         float armSL = 0, float armSR = 0, float armPL = 10, float armPR = 10, float elbL = 18, float elbR = 18,
         float legSL = 0, float legSR = 0, float kneeL = 6, float kneeR = 6, float openR = 0,
@@ -2783,7 +2818,10 @@ public partial class Game : MonoBehaviour
         // Clip logic 12 chiêu trên model cũ (Chị Đại): mượn pose gần nhất
         d["juggleLow"] = d["juggle"]; d["juggleHigh"] = d["juggle"];
         d["sweep"] = d["spin"]; d["cup"] = d["chest"];
-        d["counter"] = d["kick"]; d["slam"] = d["fire"]; d["ultimate"] = d["fire"];
+        d["counter"] = d["kick"];
+        // v1.15.4: "fire" phai tao truoc khi slam/ultimate muon clip nay.
+        // Ban 1.15.3 gan alias truoc, BuildClips nem KeyNotFound trong
+        // static ctor -> Game khong khoi tao duoc -> den man hinh.
         d["fire"] = new[] {
             (0f, P()),
             (.10f, P(hipY:-.12f, lean:30, armSL:60, armSR:60, armPL:30, armPR:30, kneeL:80, kneeR:80)),
@@ -2797,11 +2835,12 @@ public partial class Game : MonoBehaviour
             (.20f, P(lean:-18, roll:-14, twist:25, armSL:-120, armSR:60, armPL:60, armPR:60, legSL:25, kneeL:110, legSR:-100, kneeR:4)),
             (.45f, P(lean:-18, roll:-14, twist:25, armSL:-110, armSR:50, armPL:60, armPR:60, legSL:25, kneeL:110, legSR:-95, kneeR:6)),
             (.75f, P()) };
+        d["slam"] = d["fire"]; d["ultimate"] = d["fire"];
         return d;
     }
     static void AddWindup(Dictionary<string, (float, Pose)[]> d, string name, float contact, Pose wind)
     {
-        var old = d[name];
+        if (!d.TryGetValue(name, out var old) || old == null || old.Length == 0) return;
         var keys = new (float, Pose)[old.Length + 3];
         keys[0] = (0f, P());
         keys[1] = (contact * .5f, wind);
@@ -2870,15 +2909,21 @@ public partial class Game : MonoBehaviour
             PlayHeroClip(p.animator, state, p.heroNorm, speed);
             return;
         }
-        if (!Clips.ContainsKey(name)) return;
+        if (string.IsNullOrEmpty(name) || !Clips.TryGetValue(name, out var clipKeys) ||
+            clipKeys == null || clipKeys.Length == 0) return;
         p.leftFoot = (name == "juggle" || name == "juggleLow") && UnityEngine.Random.value < .5f;
-        if (p.leftFoot) name = "juggleL";
+        if (p.leftFoot && Clips.TryGetValue("juggleL", out var leftKeys) &&
+            leftKeys != null && leftKeys.Length > 0)
+        {
+            name = "juggleL"; clipKeys = leftKeys;
+        }
         p.clip = name; p.clipT = 0;
-        p.clipDur = Clips[name][Clips[name].Length - 1].t;
+        p.clipDur = clipKeys[clipKeys.Length - 1].t;
     }
     Pose SampleClip(string name, float t)
     {
-        var keys = Clips[name];
+        if (string.IsNullOrEmpty(name) || !Clips.TryGetValue(name, out var keys) ||
+            keys == null || keys.Length == 0) return P();
         if (t <= keys[0].t) return keys[0].p;
         for (int i = 1; i < keys.Length; i++)
         {
@@ -2969,6 +3014,8 @@ public partial class Game : MonoBehaviour
     }
     void ApplyPose(Player p, float dt)
     {
+        if (p == null || p.bones == null || p.bones.Length < 21) return;
+        for (int i = 0; i < 21; i++) if (p.bones[i] == null) return;
         var pose = p.pose; var b = p.bones;
         // hips (index0) local pos base y = .37
         b[0].localPosition = new Vector3(0, .37f + pose.hipY, 0);
@@ -3004,6 +3051,7 @@ public partial class Game : MonoBehaviour
     }
     void AnimateShowcase(float dt)
     {
+        if (showcase == null || showcaseBones == null || showcaseBones.Length < 21) return;
         // Tay buông tự nhiên hai bên, chỉ đung đưa nhẹ — không vẫy quá đầu,
         // không đưa tay lên má/tóc (lỗi tay ở màn chọn nhân vật).
         float sway = Mathf.Sin(time * 1.6f) * 4f;
@@ -3165,7 +3213,7 @@ public partial class Game : MonoBehaviour
     }
     void KickSound(bool soft, float power)
     {
-        if (!soundOn) return;
+        if (!soundOn || audioSrc == null) return;
         if (soft)
         {
             int idx = kickSoftIdx++ % kickSoft.Length;
