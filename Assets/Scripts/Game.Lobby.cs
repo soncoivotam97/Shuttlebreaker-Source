@@ -188,7 +188,7 @@ public partial class Game
     GameObject lobbyShuttle;
     int lobbyShuttleStyle = -1;
     float lobbyShuttleYaw, lobbyShuttleSpin; // giữ góc khi đổi màu, tốc độ ramp lại mượt
-    static readonly Vector2 LobbyShuttleScreen = new Vector2(.615f, .84f);
+    static readonly Vector2 LobbyShuttleScreen = new Vector2(.615f, .875f); // thấp hơn chút, lông cầu không bị bảng tên ghế che
 
     bool LobbyOwnTeam(int seat)
     {
