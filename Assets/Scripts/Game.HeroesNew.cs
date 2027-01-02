@@ -72,53 +72,29 @@ public partial class Game
         GameObject go = null;
         try
         {
-            var prefab = Resources.Load<GameObject>($"HeroesNew/{id}/{id}_Prefab");
-            var baseCtrl = Resources.Load<RuntimeAnimatorController>($"HeroesNew/{id}/{id}_Controller");
+            // v1.15.6 FIX ANIMATION: dung FBX truc tiep, Animator PHAI o
+            // goc FBX vi duong dan xuong trong clip tinh tu goc FBX.
+            // Ban cu Animator o wrapper prefab (ngoai FBX) -> binding
+            // khong khop -> 4 hero moi dung im truot san (video Anh test).
+            var fbx = Resources.Load<GameObject>($"HeroesNew/{id}/{id}");
             var clips = LoadNewHeroClips(ci);
-            if (prefab == null || baseCtrl == null || clips == null || clips.Count < NewHeroClipStates.Length)
+            if (fbx == null || clips == null || clips.Count < NewHeroClipStates.Length)
             {
-                Debug.LogWarning($"[HeroesNew] Thieu asset {id}: prefab={prefab != null} " +
-                    $"controller={baseCtrl != null} clips={(clips == null ? 0 : clips.Count)}/{NewHeroClipStates.Length}");
+                Debug.LogWarning($"[HeroesNew] Thieu asset {id}: fbx={fbx != null} " +
+                    $"clips={(clips == null ? 0 : clips.Count)}/{NewHeroClipStates.Length}");
                 return null;
             }
-
-            go = Instantiate(prefab);
-            go.name = id;
-
-            float baseScale = go.transform.localScale.x;
-            if (Mathf.Abs(baseScale) < 0.0001f) baseScale = 1f;
+            var inner = Instantiate(fbx);
+            inner.name = id + "_FBX";
+            go = new GameObject(id);
+            inner.transform.SetParent(go.transform, false);
             float want = targetHeight > 0f ? targetHeight : NewHeroBaseHeights[ci];
-            float s = baseScale * want / NewHeroBaseHeights[ci];
+            float s = want / NewHeroBaseHeights[ci];
             go.transform.localScale = new Vector3(s, s, s);
-
-            // Prefab hien tai la wrapper + nested FBX: Animator dung duong dan
-            // xuong cua clip nam o root FBX (con), khong phai wrapper. Neu sau
-            // nay HeroesNewSetup dung lai prefab (root = FBX) thi lay root.
-            Animator chosen = null;
-            foreach (var a in go.GetComponentsInChildren<Animator>(true))
-            {
-                if (a.gameObject != go) { chosen = a; break; }
-                if (chosen == null) chosen = a;
-            }
-            if (chosen == null)
-            {
-                Debug.LogWarning($"[HeroesNew] {id} khong co Animator trong prefab/FBX");
-                Destroy(go);
-                return null;
-            }
+            Animator chosen = inner.GetComponent<Animator>();
+            if (chosen == null) chosen = inner.AddComponent<Animator>();
             foreach (var a in go.GetComponentsInChildren<Animator>(true))
                 if (a != chosen) { a.enabled = false; Destroy(a); }
-
-            if (chosen.avatar == null)
-            {
-                var avatars = Resources.LoadAll<Avatar>($"HeroesNew/{id}/{id}");
-                if (avatars != null && avatars.Length > 0) chosen.avatar = avatars[0];
-            }
-
-            // v1.15.5: phat clip that truc tiep bang Playables, khong qua
-            // AnimatorOverrideController/placeholder. Anh test v1.15.4:
-            // Ho Vang lobby dung cung/bay, ultimate nhay thang khong lon
-            // -> override khong dam bao state nhan dung clip FBX.
             chosen.runtimeAnimatorController = null;
             chosen.avatar = null;
             chosen.applyRootMotion = false;
@@ -260,7 +236,7 @@ public sealed class HeroAnimDriver : MonoBehaviour
         animator.enabled = true;
         animator.applyRootMotion = false;
         playable = AnimationPlayableUtilities.PlayClip(animator, clip, out graph);
-        graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
         float t = Mathf.Clamp01(normalizedTime) * clip.length;
         playable.SetTime(t);
         playable.SetSpeed(Mathf.Max(0f, speed));
@@ -270,5 +246,8 @@ public sealed class HeroAnimDriver : MonoBehaviour
         current = state;
     }
 
+    // Tu Evaluate moi frame: graph khong phu thuoc Animator controller
+    // (controller null) nen khong bi dung im neu Animator khong tu cap nhat.
+    void Update() { if (graph.IsValid()) graph.Evaluate(Time.deltaTime); }
     void OnDestroy() { if (graph.IsValid()) graph.Destroy(); }
 }

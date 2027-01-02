@@ -1100,20 +1100,29 @@ public partial class Game
         if (!netHost && !mapDragging)
             mapScroll = Mathf.Clamp(selMap, 0, World.Themes.Length - 1) * mapStep;
         bool mapWasDragging = mapDragging, mapWasMoved = mapDragMoved;
+        // Bat MouseUp TRUOC UpdateDragScroll: keo roi tha thi ham do
+        // goi ev.Use() doi type thanh Used, kiem tra sau se khong bao
+        // gio chay -> vuot toi map ma nen khong doi, phai an them.
+        bool mapMouseUp = Event.current.type == EventType.MouseUp;
+        Vector2 mapUpPos = Event.current.mousePosition;
         UpdateDragScroll(mapR, mapMax, mapStep, netHost && heroPopup < 0,
             ref mapScroll, ref mapScrollVel, ref mapDragging, ref mapDragMoved,
             ref mapDragStart, ref mapDragLast, ref mapDragStartScroll);
-        // Tha tay sau khi keo: chot map gan nhat mot lan, khong rebuild
-        // lien tuc trong luc keo. Cham ngan vao map dang lo ra cung chon.
-        if (netHost && mapWasDragging && !mapDragging && Event.current.type == EventType.MouseUp)
+        // Tha tay sau khi keo: tu chot map dich (tinh ca quan tinh
+        // vuot) va doi nen ngay, khong can an them. Cham ngan vao
+        // map dang lo ra cung chon.
+        if (netHost && mapWasDragging && !mapDragging && mapMouseUp)
         {
             int pick = mapWasMoved
-                ? Mathf.Clamp(Mathf.RoundToInt(mapScroll / mapStep), 0, World.Themes.Length - 1)
-                : Mathf.Clamp(Mathf.FloorToInt((mapScroll + Event.current.mousePosition.x - mapR.x) / mapStep),
+                ? Mathf.Clamp(Mathf.RoundToInt((mapScroll + mapScrollVel * .12f) / mapStep),
+                    0, World.Themes.Length - 1)
+                : Mathf.Clamp(Mathf.FloorToInt((mapScroll + mapUpPos.x - mapR.x) / mapStep),
                     0, World.Themes.Length - 1);
             if (pick != selMap)
             { selMap = pick; RebuildMap(); SavePrefs(); netHelloT = 0f;
               Toast(LS1("Bản đồ: {0}", "Map: {0}", MapNameAt(selMap, 0), MapNameAt(selMap, 1), MapNameAt(selMap, 2), MapNameAt(selMap, 3))); }
+            // Truot not ve dung map da chot thay vi snap map cu.
+            mapScrollVel = (pick * mapStep - mapScroll) * 4f;
             mapDragMoved = false;
         }
         GUI.BeginClip(mapR);
@@ -1512,17 +1521,33 @@ public partial class Game
         { charScrollInit = true; charScroll = Mathf.Clamp(curChar * charStep - (viewW - cw) / 2f, 0f, charMax); }
         var ev = Event.current;
         bool charWasDragging = charDragging, charWasMoved = charDragMoved;
+        bool charMouseUp = ev.type == EventType.MouseUp; // truoc ev.Use()
+        Vector2 charUpPos = ev.mousePosition;
         UpdateDragScroll(charView, charMax, charStep, heroPopup < 0,
             ref charScroll, ref charScrollVel, ref charDragging, ref charDragMoved,
             ref charDragStart, ref charDragLast, ref charDragStartScroll);
         if (charDragMoved) cardPress = -1; // dang keo: huy an giu/chon nham
-        // Cham ngan: xac dinh the theo vi tri tha tay trong khung keo.
-        if (heroPopup < 0 && charWasDragging && !charDragging &&
-            ev.type == EventType.MouseUp && !charWasMoved && !cardLongFired &&
+        // An giu card/avatar: bat MouseDown NGOAI BeginClip bang toa
+        // do toan cuc (trong clip mousePosition la toa do cuc bo nen
+        // so voi khung toan cuc khong bao gio khop -> popup khong mo).
+        if (heroPopup < 0 && ev.type == EventType.MouseDown && ev.button == 0 &&
             charView.Contains(ev.mousePosition))
         {
-            int i = Mathf.FloorToInt((charScroll + ev.mousePosition.x - x0) / charStep);
-            float inCard = (charScroll + ev.mousePosition.x - x0) - i * charStep;
+            int pi = Mathf.FloorToInt((charScroll + ev.mousePosition.x - x0) / charStep);
+            float inP = (charScroll + ev.mousePosition.x - x0) - pi * charStep;
+            if (pi >= 0 && pi < Chars.Length && inP <= cw)
+            { cardPress = pi; cardPressT = Time.realtimeSinceStartup; cardLongFired = false; }
+        }
+        if (heroPopup < 0 && cardPress >= 0 && !charDragMoved && !cardLongFired &&
+            Input.GetMouseButton(0) && Time.realtimeSinceStartup - cardPressT > .45f)
+        { heroPopup = cardPress; cardLongFired = true; charDragging = false; }
+        // Cham ngan: xac dinh the theo vi tri tha tay trong khung keo.
+        if (heroPopup < 0 && charWasDragging && !charDragging &&
+            charMouseUp && !charWasMoved && !cardLongFired &&
+            charView.Contains(charUpPos))
+        {
+            int i = Mathf.FloorToInt((charScroll + charUpPos.x - x0) / charStep);
+            float inCard = (charScroll + charUpPos.x - x0) - i * charStep;
             if (i >= 0 && i < Chars.Length && inCard <= cw)
             {
                 if (lobbyPickBotChar && canPickBot)
@@ -1539,7 +1564,7 @@ public partial class Game
                 netHelloT = 0f;
             }
         }
-        if (charWasDragging && !charDragging && ev.type == EventType.MouseUp)
+        if (charWasDragging && !charDragging && charMouseUp)
         { cardPress = -1; charDragMoved = false; }
         GUI.BeginClip(charView);
         for (int i = 0; i < Chars.Length; i++)
@@ -1547,15 +1572,6 @@ public partial class Game
             var r = new Rect(i * charStep - charScroll, 0, cw, chh);
             if (r.xMax < -8f || r.x > viewW + 8f) continue;
             DrawCharCard2(r, i, i == curChar);
-            if (heroPopup >= 0) continue;
-            // An giu khong keo: popup chi so + ultimate.
-            var globalR = new Rect(x0 + r.x, y0, cw, chh);
-            if (ev.type == EventType.MouseDown && charView.Contains(ev.mousePosition) &&
-                globalR.Contains(ev.mousePosition))
-            { cardPress = i; cardPressT = Time.realtimeSinceStartup; cardLongFired = false; }
-            if (cardPress == i && !charDragMoved && Input.GetMouseButton(0) && !cardLongFired &&
-                Time.realtimeSinceStartup - cardPressT > .45f)
-            { heroPopup = i; cardLongFired = true; charDragging = false; }
         }
         GUI.EndClip();
         // Mui ten chi bao huong keo, khong phai nut bam nua.
