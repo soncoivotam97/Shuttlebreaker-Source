@@ -1,0 +1,22 @@
+name: Unpack fix22b
+on:
+  push:
+    paths:
+      - '.github/workflows/unpack-assets.yml'
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack fix22b
+        run: |
+          set -e
+          unzip -o fix22b.zip
+          rm -f fix22.zip fix22b.zip .github/workflows/unpack-assets.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Unpack fix22b v1.15.1 sua den man hinh"
+          git push
