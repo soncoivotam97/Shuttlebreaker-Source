@@ -29,7 +29,7 @@ public partial class Game
 
     IEnumerator Db(string method, string path, string body, Action<string> done = null)
     {
-        if (FIREBASE_DB.StartsWith("DAN_")) { friendMsg = "Chưa cấu hình Firebase"; yield break; }
+        if (FIREBASE_DB.StartsWith("DAN_")) { friendMsg = LS("Chưa cấu hình Firebase", "Firebase not configured"); yield break; }
         using (var req = new UnityWebRequest(FIREBASE_DB + "/" + path + ".json?auth=" + fbToken, method))
         {
             if (body != null) req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
@@ -37,7 +37,7 @@ public partial class Game
             req.timeout = 15;
             yield return req.SendWebRequest();
             if (req.result != UnityWebRequest.Result.Success)
-            { friendMsg = "Lỗi máy chủ: " + req.responseCode; Debug.Log(req.downloadHandler.text); }
+            { friendMsg = LS1("Lỗi máy chủ: {0}", "Server error: {0}", req.responseCode.ToString()); Debug.Log(req.downloadHandler.text); }
             else done?.Invoke(req.downloadHandler.text);
         }
     }
@@ -55,7 +55,7 @@ public partial class Game
             {
                 yield return req.SendWebRequest();
                 if (req.result != UnityWebRequest.Result.Success)
-                { friendMsg = "Hãy đăng nhập Google lại"; friendsBusy = false; yield break; }
+                { friendMsg = LS("Hãy đăng nhập Google lại", "Please sign in with Google again"); friendsBusy = false; yield break; }
                 fbToken = JsonUtility.FromJson<FbRefresh>(req.downloadHandler.text).id_token;
                 fbTokenUntil = Time.unscaledTime + 3000f;
             }
@@ -93,8 +93,8 @@ public partial class Game
     {
         string uid = "";
         yield return Db("GET", "codes/" + code, null, t => uid = t.Trim().Trim('"'));
-        if (uid == "" || uid == "null" || uid == firebaseUid) { friendMsg = "Không tìm thấy mã này"; yield break; }
-        yield return Db("PUT", "requests/" + uid + "/" + firebaseUid, Js(playerName), t => friendMsg = "Đã gửi lời mời kết bạn");
+        if (uid == "" || uid == "null" || uid == firebaseUid) { friendMsg = LS("Không tìm thấy mã này", "Code not found"); yield break; }
+        yield return Db("PUT", "requests/" + uid + "/" + firebaseUid, Js(playerName), t => friendMsg = LS("Đã gửi lời mời kết bạn", "Friend request sent"));
     }
     IEnumerator Accept(Friend f)
     {
@@ -110,7 +110,7 @@ public partial class Game
         if (screen != Scr.Online || netCode == "") { OpenOnline(); NetCreateRoom(); }
         StartCoroutine(Db("PUT", "invites/" + f.uid + "/" + firebaseUid,
             "{\"name\":" + Js(playerName) + ",\"room\":" + Js(netCode) + ",\"at\":{\".sv\":\"timestamp\"}}"));
-        Toast("Đã rủ " + f.name);
+        Toast(LS1("Đã rủ {0}", "Invited {0}", DisplayPlayerName(f.name)));
     }
 
     // Gọi ở đầu DrawMenu; trả true khi bảng bạn bè đang mở
@@ -123,34 +123,34 @@ public partial class Game
         {
             int n = requests.Count + invites.Count;
             // nút Bạn Bè nằm trong hồ sơ; ở menu chỉ báo số lời mời cạnh avatar
-            if (n > 0) Text(new Rect(18, 82, 250, 30), n + " lời mời mới", St(stSmall, 15), OrangeDark);
+            if (n > 0) Text(new Rect(18, 82, 250, 30), string.Format(L("{0} lời mời mới", "{0} new invitations"), n), St(stSmall, 15), OrangeDark);
             return false;
         }
         float pw = 620, px = uiW / 2 - pw / 2;
         DrawPanelBackdrop(true); // bạn bè mở từ menu: nền background menu
         MenuV2Panel(new Rect(px, 40, pw, UH - 60), "friends");
-        if (MenuV2Btn(new Rect(px + 20, UH - 80, 150, 46), "‹ Đóng", false, 16)) friendsOpen = false;
+        if (MenuV2Btn(new Rect(px + 20, UH - 80, 150, 46), L("‹ Đóng", "‹ Close"), false, 16)) friendsOpen = false;
         if (!ready)
         {
-            ShadowText(new Rect(px, 200, pw, 40), "Đăng nhập Google để kết bạn", stBig, CyanLight);
-            if (MenuV2Btn(new Rect(px + 170, 270, pw - 340, 56), "ĐĂNG NHẬP", true, 20)) BeginGoogleLogin();
+            ShadowText(new Rect(px, 200, pw, 40), L("Đăng nhập Google để kết bạn", "Sign in with Google to add friends"), stBig, CyanLight);
+            if (MenuV2Btn(new Rect(px + 170, 270, pw - 340, 56), L("ĐĂNG NHẬP", "SIGN IN"), true, 20)) BeginGoogleLogin();
             return true;
         }
-        ShadowText(new Rect(px + 30, 54, pw - 60, 34), "Mã của bạn: " + FriendCode(firebaseUid), stBig, GoldSoft);
+        ShadowText(new Rect(px + 30, 54, pw - 60, 34), L("Mã của bạn: ", "Your code: ") + FriendCode(firebaseUid), stBig, GoldSoft);
         friendInput = DarkTextField(new Rect(px + 40, 100, 340, 44),
             friendInput.ToUpperInvariant(), 8);
-        if (MenuV2Btn(new Rect(px + 400, 100, 180, 44), "KẾT BẠN", true, 18) && friendInput.Length == 8)
+        if (MenuV2Btn(new Rect(px + 400, 100, 180, 44), L("KẾT BẠN", "ADD FRIEND"), true, 18) && friendInput.Length == 8)
             StartCoroutine(AddFriend(friendInput));
         ShadowText(new Rect(px + 30, 148, pw - 60, 26), friendMsg, St(stSmall, 15), GoldSoft);
 
         var rows = new List<(string label, string button, Action act)>();
-        foreach (var f in invites) rows.Add((f.name + " rủ bạn chơi", "VÀO", () =>
+        foreach (var f in invites) rows.Add((string.Format(L("{0} rủ bạn chơi", "{0} invites you to play"), DisplayPlayerName(f.name)), L("VÀO", "JOIN"), () =>
         {
             friendsOpen = false; OpenOnline(); netJoinCode = f.room; NetJoinRoom();
             invites.Remove(f); StartCoroutine(Db("DELETE", "invites/" + firebaseUid + "/" + f.uid, null));
         }));
-        foreach (var f in requests) rows.Add((f.name + " muốn kết bạn", "ĐỒNG Ý", () => StartCoroutine(Accept(f))));
-        foreach (var f in friends) rows.Add((f.name, "RỦ CHƠI", () => Invite(f)));
+        foreach (var f in requests) rows.Add((string.Format(L("{0} muốn kết bạn", "{0} wants to be friends"), DisplayPlayerName(f.name)), L("ĐỒNG Ý", "ACCEPT"), () => StartCoroutine(Accept(f))));
+        foreach (var f in friends) rows.Add((DisplayPlayerName(f.name), L("RỦ CHƠI", "INVITE"), () => Invite(f)));
         if (friendPage * 5 >= rows.Count) friendPage = 0;
         for (int i = friendPage * 5; i < Mathf.Min(rows.Count, friendPage * 5 + 5); i++)
         {
@@ -161,7 +161,7 @@ public partial class Game
                 St(stMid, 18, align: TextAnchor.MiddleLeft), Color.white);
             if (MenuV2Btn(new Rect(px + 400, y, 180, 48), rows[i].button, true, 17)) { rows[i].act(); break; }
         }
-        if (rows.Count > 5 && MenuV2Btn(new Rect(px + 430, UH - 80, 150, 46), "Trang ›", false, 16)) friendPage++;
+        if (rows.Count > 5 && MenuV2Btn(new Rect(px + 430, UH - 80, 150, 46), L("Trang ›", "Next ›"), false, 16)) friendPage++;
         return true;
     }
 }

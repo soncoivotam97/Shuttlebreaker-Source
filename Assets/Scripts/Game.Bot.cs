@@ -34,7 +34,7 @@ public partial class Game
         }
         if (kind == "fire" || kind == "slam") p.jumpV = 3.5f * p.jumpStat;
         else if (kind == "sweep" || kind == "cup") p.jumpV = 2.8f * p.jumpStat;
-        DoKick(p, target, power, kind, ulti ? HeroTypeOf(p.charIdx) : -1, "",
+        DoKick(p, target, power, kind, ulti ? p.charIdx : -1, "",
                ulti ? "ultimate" : "");
     }
     public struct BotProfile
@@ -52,7 +52,7 @@ public partial class Game
             setupTouches = selDiff == 0 ? 2 : 1,
         };
         if (HeroTypeOf(p.charIdx) == 0) { pr.spinUsage *= 1.6f; pr.aggression *= .9f; }        // Sơn Ca: cúp/xoáy kiểm soát
-        else if (HeroTypeOf(p.charIdx) == 3) { pr.aggression *= .68f; pr.perfectChance += .06f; } // Chị Đại: cứu chắc, phản công
+        else if (HeroTypeOf(p.charIdx) == 3) { pr.aggression *= .68f; pr.perfectChance += .06f; } // Tiểu Mai: cứu chắc, kiểm soát
         else if (HeroTypeOf(p.charIdx) == 1) { pr.aggression *= 1.28f; pr.spinUsage *= .7f; pr.perfectChance += .10f; } // Hổ Vàng: ép móc
         else { pr.aggression *= 1.18f; pr.spinUsage *= .65f; pr.perfectChance += .06f; } // Anh Bảy: ép đập sàn
         pr.aggression = Mathf.Clamp01(pr.aggression);
@@ -395,7 +395,7 @@ public partial class Game
                     shuttleVel = new Vector3((bt.x - shuttlePos.x) * .9f, 1.35f, 2.7f);
                     curveAmt = 0; magnusT = 0; lastTouchTeam = 1; touches = 1;
                     foreach (var q in players) { q.aiDecided = false; q.aiHasPlan = false; }
-                    banner = "MÁY CHẮN LƯỚI!"; bannerT = 1.1f; bannerCol = Color.white;
+                    banner = LS("MÁY CHẮN LƯỚI!", "BOT NET BLOCK!"); bannerT = 1.1f; bannerCol = Color.white;
                     KickSound(false, .8f);
                 }
             }
@@ -514,9 +514,10 @@ public partial class Game
         target.z = (p.team == 1 ? 1f : -1f) *
                    Mathf.Clamp(Mathf.Abs(target.z), .65f, 4.48f);
         int ht = HeroTypeOf(p.charIdx);
-        // Ultimate theo hero: Sơn Ca cúp cong, Hổ Vàng móc, Anh Bảy đập
-        // cắm sàn (+vùng sao trong FireKick), Chị Đại phản công sau cứu.
-        string kind = botUlti ? (ht == 0 ? "cup" : ht == 2 ? "slam" : ht == 3 ? "counter" : "fire")
+        // Ultimate từng hero: Sơn Ca cúp, Hổ Vàng/Bé Mít móc, Anh Bảy/
+        // Tiểu Mai/Cậu Út đập cắm sàn, Bé Tia Chớp xoáy, Chị Đại phản công.
+        string kind = botUlti ? (p.charIdx == 0 ? "cup" : p.charIdx == 4 ? "spin"
+            : p.charIdx == 7 ? "counter" : ht == 2 || ht == 3 ? "slam" : "fire")
             : dropShot ? "kick"
             : firstTouch && selDiff > 0 && shuttlePos.y < 1.05f ? "counter" // phản công ngay chạm đầu
             : smashChance && power > .66f
@@ -559,7 +560,7 @@ public partial class Game
         {
             botWarnPlayer = p; botWarnT = .30f; botWarnTarget = target;
             botWarnPower = power; botWarnKind = kind; botWarnUlti = botUlti;
-            banner = botUlti ? "⚠ BOT SẮP TUNG ULTIMATE!" : kind == "slam" ? "⚠ MÁY SẮP ĐẬP SÀN!" : "⚠ MÁY SẮP SIÊU MÓC!";
+            banner = botUlti ? LS("⚠ MÁY SẮP TUNG ULTIMATE!", "⚠ BOT ULTIMATE INCOMING!") : kind == "slam" ? LS("⚠ MÁY SẮP ĐẬP SÀN!", "⚠ BOT FLOOR SLAM INCOMING!") : LS("⚠ MÁY SẮP SIÊU MÓC!", "⚠ BOT SUPER HOOK INCOMING!");
             bannerT = .34f; bannerCol = new Color(1f, .42f, .12f);
             return;
         }

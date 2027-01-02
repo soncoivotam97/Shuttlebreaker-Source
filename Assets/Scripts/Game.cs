@@ -38,30 +38,43 @@ public partial class Game : MonoBehaviour
         public float speed, jump, power, control;
         public int heroType; // 0 curve/kiểm soát · 1 jump/móc · 2 slam/lực · 3 rescue/cứu
     }
-    // Roster v1.15.0 (chỉ số hiển thị /100): 0 Sơn Ca 105/100/96/120,
-    // 1 Hổ Vàng 118/120/104/94, 2 Anh Bảy 96/98/124/110,
-    // 3 Chị Đại 105/102/100/118. Ba hero mới không số áo (num="").
+    // Roster 8 v1.15.5: 0 Nhật Minh, 1 Kim Hổ, 2 Anh Bảy, 3 Nguyệt Mai
+    // + 4 Xích Dương 07, 5 Mộc Miên 12, 6 Hải Đăng 09, 7 Tiểu Phượng 21.
+    // Tên/nội tại/ultimate theo phương án Anh tick; cơ chế mượn nhánh gần nhất.
     // heroType giữ nguyên cơ chế cũ: 0 curve/kiểm soát, 1 jump/móc,
     // 2 slam/lực đập, 3 rescue/cứu cầu.
     public static readonly CharDef[] BuiltinChars = {
-        new CharDef{ name="Sơn Ca", cls="Class Kiểm soát — cúp cầu cong như gió", num="", heroType=0,
+        new CharDef{ name="Nhật Minh", cls="Long Hồn Cuồng Nhiệt", num="", heroType=0,
             col=new Color(.20f,.48f,.92f), speed=1.05f, jump=1.00f, power=.96f, control=1.20f,
-            passive="Gió Kiểm Soát: Cúp/Xoáy cong mạnh hơn, Perfect hút HYPE, dash rẻ",
-            hero="Ultimate: Cúp Gió — cúp cầu cong mạnh khó đoán" },
-        new CharDef{ name="Hổ Vàng", cls="Class Bật nhảy — lộn nhào móc cầu", num="", heroType=1,
+            passive="Chiến Cước — giảm hồi chiêu sau cú đá chính xác",
+            hero="Ultimate: Long Hồn Giáng Thế — bật cao tung cú đá cầu uy lực" },
+        new CharDef{ name="Kim Hổ", cls="Hổ Khiếu Thiên Không", num="", heroType=1,
             col=new Color(.95f,.72f,.10f), speed=1.18f, jump=1.20f, power=1.04f, control=.94f,
-            passive="Mãnh Hổ: bật nhảy cao, cửa sổ PERFECT móc rộng",
-            hero="Ultimate: Mãnh Hổ Lộn Nhào — nhào chéo móc cầu PERFECT" },
-        new CharDef{ name="Anh Bảy", cls="Class Lực đập — sao vàng cắm sàn", num="", heroType=2,
+            passive="Hổ Bộ — tăng khả năng bật nhảy",
+            hero="Ultimate: Hổ Khiếu Thiên Không — nhào lộn tung cú móc cầu" },
+        new CharDef{ name="Anh Bảy", cls="Chiến Thần Sao Vàng", num="", heroType=2,
             col=new Color(.82f,.12f,.14f), speed=.96f, jump=.98f, power=1.24f, control=1.10f,
-            passive="Sao Vàng: Đập sàn thêm lực, để lại vùng sao làm chậm đối thủ",
-            hero="Ultimate: Sao Vàng Cắm Sàn — đạp cầu cắm sàn, vùng sao làm chậm" },
-        new CharDef{ name="Chị Đại", cls="Class Cứu cầu — không cầu nào rơi", num="21", heroType=3,
+            passive="Lì Đòn — hồi thể lực nhanh hơn sau chuỗi cầu dài",
+            hero="Ultimate: Long Trời Lở Đất — cú đập mạnh tạo hiệu ứng chấn động sân" },
+        new CharDef{ name="Nguyệt Mai", cls="Mai Hoa Tiên Tử", num="", heroType=3,
+            col=new Color(.96f,.45f,.55f), speed=1.08f, jump=1.04f, power=1.00f, control=1.12f,
+            passive="Xuân Vũ — hồi thể lực nhanh hơn khi cầu ở xa",
+            hero="Ultimate: Xuân Phong Phi Vũ — di chuyển nhanh và đá cầu trả về góc sân" },
+        new CharDef{ name="Xích Dương", cls="Hỏa Long Thiếu Niên", num="07", heroType=0,
+            col=new Color(.85f,.15f,.17f), speed=1.18f, jump=.95f, power=.95f, control=1.00f,
+            passive="Lôi Bộ — Dash hồi nhanh hơn", hero="Ultimate: Lôi Quang Bứt Phá — tăng tốc chạy và Dash" },
+        new CharDef{ name="Mộc Miên", cls="Đào Hoa Tiên Tử", num="12", heroType=1,
+            col=new Color(.91f,.35f,.62f), speed=1.00f, jump=1.22f, power=.92f, control=1.05f,
+            passive="Hồng Nguyệt — tăng độ chính xác khi đón cầu rơi", hero="Ultimate: Tinh Linh Vũ Khúc — tăng nhịp di chuyển và khả năng căn Perfect" },
+        new CharDef{ name="Hải Đăng", cls="Ảnh Cước Vô Song", num="09", heroType=2,
+            col=new Color(.08f,.72f,.60f), speed=.96f, jump=1.00f, power=1.22f, control=.92f,
+            passive="Lưu Thủy — giảm hao thể lực khi di chuyển liên tục", hero="Ultimate: Thủy Ảnh — cú chạm cầu đổi hướng ở khoảnh khắc cuối" },
+        new CharDef{ name="Tiểu Phượng", cls="Nguyệt Ảnh Mỹ Nhân", num="21", heroType=3,
             col=new Color(.88f,.20f,.22f), speed=1.05f, jump=1.02f, power=1.00f, control=1.18f,
-            passive="Libero: hitbox đỡ +20%, dash hồi nhanh", hero="Ultimate: Cứu Thần Tốc — vòng cứu hút cầu về chân" },
+            passive="Hỏa Tâm — combo càng dài, HYPE tích càng nhanh", hero="Ultimate: Hồng Liên Hồi Toàn — cú đá xoáy đổi hướng bất ngờ" },
     };
-    // Nhân vật đang dùng: 4 gốc + tối đa 4 nhân vật thêm bằng dữ liệu hot
-    // (config chars[4..7] + Models/Weights/Textures char4..char7) — không cần APK mới.
+    // Nhân vật đang dùng: 8 gốc + nhân vật thêm bằng dữ liệu hot
+    // (config chars[8..] + Models/Weights/Textures char8..) — không cần APK mới.
     public static CharDef[] Chars = CloneChars(BuiltinChars);
     public static CharDef[] CloneChars(CharDef[] src)
     {
@@ -78,16 +91,19 @@ public partial class Game : MonoBehaviour
     }
     public int HeroTypeOf(int ci) =>
         ci >= 0 && ci < Chars.Length ? Mathf.Clamp(Chars[ci].heroType, 0, 3) : 0;
+    // Hero cũ slot 4..7 dùng model/texture Glb char0..3 gốc.
+    public static int LegacyCharIdx(int ci) => ci >= 4 && ci < 8 ? ci - 4 : ci;
     public Texture2D CharTex(int ci, int outfit)
     {
-        var tex = HotStore.LoadTexture("Textures/char" + ci + "-" + outfit);
-        if (tex == null && outfit != 0) tex = HotStore.LoadTexture("Textures/char" + ci + "-0");
+        int ti = LegacyCharIdx(ci);
+        var tex = HotStore.LoadTexture("Textures/char" + ti + "-" + outfit);
+        if (tex == null && outfit != 0) tex = HotStore.LoadTexture("Textures/char" + ti + "-0");
         if (tex == null) tex = HotStore.LoadTexture("Textures/char0-0");
         return tex;
     }
     public static readonly string[] OutfitNames = { "Gốc", "Lễ hội", "Neon" };
-    public static readonly string[] ShuttleNames = { "Trắng", "Vàng", "Hồng", "Đỏ" };
-    public static readonly string[] ShuttleNamesEn = { "White", "Yellow", "Pink", "Red" };
+    public static readonly string[] ShuttleNames = { "Trắng", "Vàng", "Hồng", "Đỏ", "Đỏ-đen" };
+    public static readonly string[] ShuttleNamesEn = { "White", "Yellow", "Pink", "Red", "Red-black" };
     public static readonly string[] DiffNames = { "Dễ", "Thường", "Khó" };
     public static readonly string[] ModeNames = { "1v1 với máy", "2v2 với máy", "Online phòng bạn bè" };
 
@@ -226,7 +242,7 @@ public partial class Game : MonoBehaviour
     // đúng chiêu vừa đánh, không chỉ fire/jump của riêng người chơi.
     string lastShotKind = ""; float lastShotPower; int lastShotHero = -1; bool lastShotPerfect;
     [NonSerialized] public float highlightT;
-    int cutStage = -1; float cutStageT; Vector3 cutFocus; int cutTeam; string cutWhy = "";
+    int cutStage = -1; float cutStageT; Vector3 cutFocus; int cutTeam; string cutWhy = ""; // LS() mã hoá Việt/Anh, Tr() chọn khi vẽ
     bool cutHighlight; float cutElapsed; bool cutSkipArmed; bool cutCamSnap;
     // replay recording ring (30 Hz) of shuttle + players during serve/rally
     class RecFrame
@@ -472,7 +488,7 @@ public partial class Game : MonoBehaviour
             else if (ShotMode.StartsWith("cut"))
             {
                 StartMatch(); screen = Scr.Match; phase = "point";
-                scoreMe = 6; scoreAi = 5; cutTeam = 0; cutWhy = "RA NGOÀI!";
+                scoreMe = 6; scoreAi = 5; cutTeam = 0; cutWhy = LS("RA NGOÀI!", "OUT!");
                 cutFocus = me.pos; PlayClip(me, "celebrate");
                 if (ShotMode == "cutzoom") { cutStage = 0; cutStageT = .8f; }
                 else if (ShotMode == "cutbanner") { cutStage = 1; cutStageT = .5f; }
@@ -726,19 +742,18 @@ public partial class Game : MonoBehaviour
         // Mặt ghế cao 1.755 (tâm 1.72 + nửa dày .035); xương hông ở .37*1.02
         // trên gốc model, mông thấp hơn hông ~.085 -> gốc 1.46 thì mông chạm
         // đúng mặt ghế. Lùi +x .10 cho lưng tựa sát lưng ghế (phía +x).
-        refRoot.transform.position = new Vector3(3.45f, 1.46f, 0);
+        refRoot.transform.position = new Vector3(3.38f, 1.46f, 0);
         refRoot.transform.rotation = Quaternion.Euler(0, -90, 0);
         // whistle in mouth
         var whistle = World.Box(refBones[Glb.BI("head")], new Vector3(0, .055f, .16f),
-            new Vector3(.05f, .035f, .09f), World.Mat(new Color(.12f, .12f, .16f), .6f));
-        whistle.transform.localScale = new Vector3(.05f, .035f, .09f);
+            new Vector3(.035f, .025f, .06f), World.Mat(new Color(.12f, .12f, .16f), .6f));
     }
     void BuildShowcase()
     {
         if (showcase != null) DestroyImmediate(showcase);
         var tex = CharTex(selChar, selOutfit);
         Debug.Log("SHOWCASE tex=" + (tex != null));
-        showcase = Glb.BuildCharacter("char" + selChar, tex, 1.18f, false, out showcaseBones);
+        showcase = Glb.BuildCharacter("char" + LegacyCharIdx(selChar), tex, 1.18f, false, out showcaseBones);
         Debug.Log("SHOWCASE built");
         // jersey number is printed on the model texture
         Debug.Log("SHOWCASE jersey");
@@ -845,15 +860,15 @@ public partial class Game : MonoBehaviour
         ci = Mathf.Clamp(ci, 0, Chars.Length - 1);
         GameObject root; Transform[] bones = null; Animator anim = null;
         // Hero mới: model thật (Game.HeroesNew.cs), cao 1.18 như model cũ;
-        // build lỗi/null thì fallback Glb cũ để trận không vỡ. Chị Đại (3)
-        // và nhân vật hot giữ model Glb + pose thủ tục như trước.
+        // build lỗi/null thì fallback Glb cũ để trận không vỡ. Nhân vật
+        // hot dữ liệu giữ model Glb + pose thủ tục như trước.
         if (IsNewHero(ci)) root = BuildHeroModel(ci, 1.18f, out anim);
         else root = null;
         if (root == null)
         {
             anim = null;
             var tex = CharTex(ci, ai ? 0 : selOutfit);
-            root = Glb.BuildCharacter("char" + ci, tex, 1.18f, false, out bones);
+            root = Glb.BuildCharacter("char" + LegacyCharIdx(ci), tex, 1.18f, false, out bones);
         }
         var p = new Player
         {
@@ -950,7 +965,7 @@ public partial class Game : MonoBehaviour
         int w = (won ? preSetsMe : preSetsAi) + 1;
         if (won) setsMe = w; else setsAi = w;
         if (w > bestOf / 2) { EndMatch(won); return; }
-        Toast(L("Tỉ số ván ", "Sets ") + setsMe + " — " + setsAi);
+        Toast(LS1("Tỉ số ván {0}", "Sets {0}", setsMe + " — " + setsAi));
         // khách online giữ điểm, chờ chủ phòng gửi 0-0
         if (!(netStarted && !netHost)) { scoreMe = 0; scoreAi = 0; serveTeam = won ? 1 : 0; }
         SetupServe();
@@ -1000,7 +1015,7 @@ public partial class Game : MonoBehaviour
             ((lastShotKind == "fire" || lastShotKind == "spin" || lastShotKind == "jump" ||
               lastShotKind == "sweep" || lastShotKind == "cup" || lastShotKind == "counter") &&
              (lastShotPerfect || lastShotPower > .8f)));
-        banner = highlight ? "PHA BÓNG ĐẸP!" : ""; bannerT = highlight ? 1.15f : 0f;
+        banner = highlight ? LS("PHA BÓNG ĐẸP!", "GREAT RALLY!") : ""; bannerT = highlight ? 1.15f : 0f;
         highlightT = highlight ? 1.6f : 0f;
         cutStage = 0; cutStageT = 0; cutTeam = team; cutWhy = why; cutHighlight = highlight;
         cutElapsed = 0; cutSkipArmed = false;
@@ -1055,10 +1070,10 @@ public partial class Game : MonoBehaviour
         float before = hype;
         hype = Mathf.Clamp(hype + amount * hotHypeGainMul, 0, 100);
         energy = Mathf.Clamp01(energy + amount * .004f);
-        if (before < 50 && hype >= 50) { Toast("Khán giả HYPE! Skill hero sẵn sàng"); }
+        if (before < 50 && hype >= 50) { Toast(LS("Khán giả HYPE! Skill hero sẵn sàng", "Crowd HYPE! Hero skill ready")); }
         if (before < 100 && hype >= 100)
         {
-            banner = "HYPE MAX!"; bannerT = 1.3f; bannerCol = new Color(1f, .55f, .1f);
+            banner = LS("HYPE MAX!", "HYPE MAX!"); bannerT = 1.3f; bannerCol = new Color(1f, .55f, .1f);
             confetti.transform.position = (me != null ? me.pos : Vector3.zero) + Vector3.up * 1.8f;
             confetti.Emit(180);
             PlayCrowd(true, true);
@@ -1070,7 +1085,7 @@ public partial class Game : MonoBehaviour
         return phase == "rally" && shuttleLive && shuttlePos.z > -.65f &&
             (lastTouchTeam == 1 || shuttleVel.z > .8f);
     }
-    public string ReceiveLabel() { return IncomingToMe() ? "ĐỠ" : "TÂNG"; }
+    public string ReceiveLabel() { return IncomingToMe() ? L("ĐỠ", "RECEIVE") : L("TÂNG", "JUGGLE"); }
 
     // ---------- kicking ----------
     float Grav => hotGravity; // -8.6
@@ -1206,7 +1221,7 @@ public partial class Game : MonoBehaviour
             var shortT = new Vector3(target.x * .5f, .05f,
                 side * Mathf.Lerp(2.2f, .25f, Mathf.Clamp01(power / ServeMinPower)));
             vel = SolveLaunch(from, shortT, .9f, "pass");
-            Toast("Giao cầu chưa đủ lực!");
+            Toast(LS("Giao cầu chưa đủ lực!", "Serve too weak!"));
         }
         else vel = SolveLaunch(from, target, flight, kind, curved ? curveMag : 0f);
         shuttleVel = vel; shuttleLive = kind != "servejuggle";
@@ -1226,7 +1241,7 @@ public partial class Game : MonoBehaviour
             if (lastTouchTeam != p.team) { touches = 0; }
             lastTouchTeam = p.team;
             if (grazeSave && (kind == "receive" || kind == "chest"))
-            { grazeSave = false; Toast("Chạm cứu mép — 0 chạm!"); }
+            { grazeSave = false; Toast(LS("Chạm cứu mép — 0 chạm!", "Edge save — 0 touches!")); }
             else touches++;
             rallyHits++;
         }
@@ -1690,9 +1705,9 @@ public partial class Game : MonoBehaviour
 			float b = refSignalBlend * refSignalBlend * (3f - 2f * refSignalBlend);
 			float raiseL = refSignalTeam == 1 ? b : 0f;
 			float raiseR = refSignalTeam == 0 ? b : 0f;
-			SetBone(refBones, "shL", -18f - 14f * raiseL, 0f, 14f + 72f * raiseL);
+			SetBone(refBones, "shL", -38f - 14f * raiseL, 0f, 10f + 76f * raiseL);
 			SetBone(refBones, "elL", -34f + 28f * raiseL, 0f, 0f);
-			SetBone(refBones, "shR", -18f - 14f * raiseR, 0f, -14f - 72f * raiseR);
+			SetBone(refBones, "shR", -38f - 14f * raiseR, 0f, -10f - 76f * raiseR);
 			SetBone(refBones, "elR", -34f + 28f * raiseR, 0f, 0f);
 			float num2 = Mathf.Clamp(shuttlePos.z * 7f, -34f, 34f);
 			if (refSignalTeam >= 0)
@@ -1735,7 +1750,7 @@ public partial class Game : MonoBehaviour
 		if (rescueRingT > 0f)
 		{
 			rescueRingT -= dt;
-			// vòng cứu Chị Đại: cầu rơi gần người tự hút về chân
+			// vòng cứu (heroType 3): cầu rơi gần người tự hút về chân
 			if (me != null && phase == "rally" && shuttleLive && shuttlePos.z > -.4f && shuttleVel.y < 1f && TouchDistance(me) < 1.55f && shuttlePos.y < 1.7f)
 			{
 				var foot = FootPoint(me);
@@ -1763,7 +1778,7 @@ public partial class Game : MonoBehaviour
 			windTargetZ = Mathf.Sin(f) * num * 0.55f;
 			if (num > 0.55f)
 			{
-				Toast("Gió " + ((windTargetX > 0.15f) ? "→" : ((windTargetX < -0.15f) ? "←" : "•")) + " mạnh!");
+				string windDir = windTargetX > 0.15f ? "→" : windTargetX < -0.15f ? "←" : "•"; Toast(LS1("Gió {0} mạnh!", "Strong wind {0}!", windDir));
 			}
 		}
 		wind.x = Mathf.Lerp(wind.x, windTargetX, dt * 0.5f);
@@ -2104,12 +2119,12 @@ public partial class Game : MonoBehaviour
         // net collision
         if (scoring && prev.z * shuttlePos.z < 0 && shuttlePos.y < 1.52f && Mathf.Abs(shuttlePos.x) < 2.45f)
         {
-            banner = "CHẠM LƯỚI!"; bannerT = 1.2f; bannerCol = Color.white;
+            banner = LS("CHẠM LƯỚI!", "NET TOUCH!"); bannerT = 1.2f; bannerCol = Color.white;
             // Net-let: cầu bật lại sân đội vừa đá vẫn cứu được, tính 1 chạm
             shuttleVel = new Vector3(shuttleVel.x * .2f, 1.1f, -shuttleVel.z * .18f);
             shuttlePos.z = prev.z; curveAmt = 0;
             shuttleSquash = new Vector3(1.22f, .72f, 1.22f); // bẹp khi chạm lưới
-            Toast("Chạm lưới bật lại — cứu tiếp!");
+            Toast(LS("Chạm lưới bật lại — cứu tiếp!", "Off the net — save it!"));
             return;
         }
         if (shuttlePos.y <= .12f) // chạm đất: dừng pha + tính điểm ngay
@@ -2154,9 +2169,9 @@ public partial class Game : MonoBehaviour
                 bool inCourt = Mathf.Abs(shuttlePos.x) <= 2.05f && Mathf.Abs(shuttlePos.z) <= 4.25f;
                 int sideTeam = shuttlePos.z > 0 ? 0 : 1;
                 if (!inCourt)
-                    AwardPoint(lastTouchTeam == 0 ? 1 : 0, "RA NGOÀI!");
+                    AwardPoint(lastTouchTeam == 0 ? 1 : 0, LS("RA NGOÀI!", "OUT!"));
                 else
-                    AwardPoint(sideTeam == 0 ? 1 : 0, sideTeam == 0 ? "MÁY ĂN ĐIỂM" : "ĂN ĐIỂM!");
+                    AwardPoint(sideTeam == 0 ? 1 : 0, sideTeam == 0 ? LS("MÁY ĂN ĐIỂM", "BOT SCORES") : LS("ĂN ĐIỂM!", "POINT!"));
             }
             shuttleVel = Vector3.zero; shuttleLive = false;
             shuttleSquash = new Vector3(1.18f, .78f, 1.18f); // bẹp khi chạm đất
@@ -2175,45 +2190,45 @@ public partial class Game : MonoBehaviour
         { comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f; DoKick(me, FootPoint(me), power, "servejuggle"); return; }
         if (phase != "rally") return;
         int maxT = maxTouches == 0 ? 99 : maxTouches;
-        if (lastTouchTeam == 0 && touches >= maxT) { Toast("Hết lượt chạm — đá qua!"); return; }
+        if (lastTouchTeam == 0 && touches >= maxT) { Toast(LS("Hết lượt chạm — đá qua!", "No touches left — kick it over!")); return; }
         if (CanTouch("juggle"))
         {
             juggleBufferT = 0;
             if (selMode == 2 && !netHost)
-            { comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f; GuestTouch("juggle"); GuestSendAction("A|" + netId + "|juggle|0|0|" + power.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, power > .55f ? "juggleHigh" : "juggleLow"); return; }
+            { comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f; GuestTouch("juggle"); GuestSendAction("A|" + netId + "|juggle|0|0|" + power.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? selChar : -1)); PlayClip(me, power > .55f ? "juggleHigh" : "juggleLow"); return; }
             comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f;
-            Toast(power > .55f ? "Tâng cao — ĐÁ Móc · giữ ĐÁ Đập · XOÁY Quét · CỨU Cúp"
-                                : "Tâng thấp — XOÁY sát lưới");
+            Toast(power > .55f ? LS("Tâng cao — ĐÁ Móc · giữ ĐÁ Đập · XOÁY Quét · CỨU Cúp", "High toss — KICK Hook · hold KICK Slam · SPIN Sweep · RESCUE Cup")
+                                : LS("Tâng thấp — XOÁY sát lưới", "Low toss — SPIN near net"));
             DoKick(me, FootPoint(me), power, "juggle");
         }
         else if (TouchDistance(me) <= 1.18f) juggleBufferT = .18f;
-        else { juggleBufferT = 0; Toast("Chưa tới cầu — chạy lại gần!"); }
+        else { juggleBufferT = 0; Toast(LS("Chưa tới cầu — chạy lại gần!", "Not at the shuttle — move closer!")); }
     }
     public void PlayerReceive(float power = .38f)
     {
         power = Mathf.Clamp(power, .18f, 1f);
         if (screen != Scr.Match || paused || pendPlayer != null || cutStage >= 0 || phase != "rally") return;
         if (!IncomingToMe()) { PlayerJuggle(power); return; }
-        if (maxTouches > 0 && lastTouchTeam == 0 && touches >= maxTouches) { Toast("Hết lượt chạm — đá qua!"); return; }
+        if (maxTouches > 0 && lastTouchTeam == 0 && touches >= maxTouches) { Toast(LS("Hết lượt chạm — đá qua!", "No touches left — kick it over!")); return; }
         if (CanTouch(shuttlePos.y > 1.02f ? "chest" : "receive"))
         {
             juggleBufferT = 0;
             string kind = shuttlePos.y > 1.02f ? "chest" : "receive";
             lastReceiveKind = kind;
             if (selMode == 2 && !netHost)
-            { GuestTouch(kind); GuestSendAction("A|" + netId + "|" + kind + "|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : kind) + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, kind); return; }
+            { GuestTouch(kind); GuestSendAction("A|" + netId + "|" + kind + "|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : kind) + "|" + (heroBuffT > 0f ? selChar : -1)); PlayClip(me, kind); return; }
             comboKind = power > .55f ? "high" : "low"; comboWindow = 2.4f;
             DoKick(me, FootPoint(me), power, kind);
-            Toast(kind == "chest" ? "Đỡ ngực!" : "Đỡ chân!");
+            Toast(kind == "chest" ? LS("Đỡ ngực!", "Chest receive!") : LS("Đỡ chân!", "Foot receive!"));
         }
         else if (TouchDistance(me) <= 1.18f) juggleBufferT = .18f; // chỉ đệm khi đã chạy gần cầu
-        else { juggleBufferT = 0; Toast("Chưa tới cầu — chạy lại gần!"); }
+        else { juggleBufferT = 0; Toast(LS("Chưa tới cầu — chạy lại gần!", "Not at the shuttle — move closer!")); }
     }
     public void PlayerDashRescue(float screenDirX = 0f)
     {
         if (screen != Scr.Match || paused || dashT > 0 || PointLocked) return;
         float cost = HeroTypeOf(selChar) == 0 ? .10f : .17f;
-        if (stamina < cost) { Toast("Hết thể lực — chờ hồi!"); return; }
+        if (stamina < cost) { Toast(LS("Hết thể lực — chờ hồi!", "Out of stamina — wait!")); return; }
         stamina -= cost;
         var landing = PredictLanding();
         dashDest = new Vector3(Mathf.Clamp(landing.x, -2.35f, 2.35f), 0,
@@ -2226,12 +2241,12 @@ public partial class Game : MonoBehaviour
         Burst(me.pos + Vector3.up * .45f, new Color(.08f, .92f, .70f), 26, 2.6f);
         Shockwave(new Vector3(me.pos.x, .08f, me.pos.z), new Color(.08f, .92f, .70f), 1.1f);
         AddHype(5, false);
-        Toast("CỨU THUA!");
+        Toast(LS("CỨU THUA!", "RESCUE LOST!"));
     }
     public void PlayerHero()
     {
         if (screen != Scr.Match || paused || heroCd > 0 || PointLocked) return;
-        if (energy < .45f && hype < 50) { Toast("Hero cần năng lượng/HYPE 50%"); return; }
+        if (energy < .45f && hype < 50) { Toast(LS("Hero cần năng lượng/HYPE 50%", "Hero needs energy/HYPE 50%")); return; }
         energy = Mathf.Max(0, energy - .45f); hype = Mathf.Max(0, hype - 35);
         heroCd = 14f; heroBuffT = 4f;
         // Ultimate không hiện chữ: hạt + sóng màu hero, cầu mang hiệu ứng riêng.
@@ -2241,7 +2256,17 @@ public partial class Game : MonoBehaviour
         SpawnFx(ht == 0 ? "cast_ulti_tia_chop" : ht == 1 ? "cast_ulti_be_mit" : ht == 2 ? "cast_ulti_cau_ut" : "cast_ulti_chi_dai",
             new Vector3(me.pos.x, .09f, me.pos.z), 3.2f, .9f, true);
         float openX = me.pos.x >= 0 ? -1.7f : 1.7f;
-        if (ht == 0) // Sơn Ca — Cúp Gió: cúp cong mạnh ngay, hoặc buff cong cú kế
+        if (selChar == 4 || selChar == 5) // Xích Dương Lôi Quang / Mộc Miên Tinh Linh: tăng tốc + thể lực
+        {
+            stamina = 1; curveNextT = 5f; PlayClip(me, "ultimate");
+            Toast(selChar == 4 ? LS("Lôi Quang Bứt Phá: tăng tốc, thể lực đầy", "Thunder Break: speed up, stamina full") : LS("Tinh Linh Vũ Khúc: tăng nhịp, căn Perfect dễ hơn", "Spirit Dance: faster steps, easier Perfect"));
+        }
+        else if (selChar == 3) // Nguyệt Mai — Xuân Phong Phi Vũ: dash + vòng hút cầu, trả góc sân
+        {
+            rescueRingT = 4f; PlayerDashRescue(); PlayClip(me, "ultimate");
+            Toast(LS("Xuân Phong Phi Vũ: lao nhanh, hút cầu về chân", "Spring Wind Dance: dash in, shuttle pulled to feet"));
+        }
+        else if (ht == 0 || selChar == 6 || selChar == 7) // Nhật Minh/Hải Đăng/Tiểu Phượng: đá cong đổi hướng
         {
             stamina = 1; curveNextT = 5f; ghostEmit = 0;
             if (CanTouch("cup"))
@@ -2249,28 +2274,31 @@ public partial class Game : MonoBehaviour
             else
             {
                 comboKind = "high"; comboWindow = 2.6f; PlayClip(me, "ultimate");
-                Toast("Cúp Gió: tâng cao + CỨU để cúp cong mạnh");
+                Toast(LS("Đá cong đổi hướng: tâng cao + CỨU", "Curving kick: high toss + RESCUE"));
             }
         }
-        else if (ht == 1) // Hổ Vàng — Mãnh Hổ Lộn Nhào (bản B nhào chéo 26°): móc PERFECT
+        else if (ht == 1) // Kim Hổ — Hổ Khiếu Thiên Không: nhào lộn móc PERFECT
         {
-            me.jumpV = 4.8f * me.jumpStat;
+            if (me.animator == null) me.jumpV = 4.8f * me.jumpStat; // clip ultimate tu nhay/lon
             if (CanTouch("fire")) { pendPerfect = true; PlayerKickTo(new Vector3(openX, .05f, -3.3f), 1f, "fire", -1f, "ultimate"); }
-            else { comboKind = "high"; comboWindow = 2.6f; PlayClip(me, "ultimate"); Toast("Mãnh Hổ Lộn Nhào: tâng cao + ĐÁ để móc PERFECT"); }
+            else { comboKind = "high"; comboWindow = 2.6f; PlayClip(me, "ultimate"); Toast(LS("Hổ Khiếu Thiên Không: tâng cao + ĐÁ để móc PERFECT", "Tiger Roar: high toss + KICK for Perfect hook")); }
         }
-        else if (ht == 2) // Anh Bảy — Sao Vàng Cắm Sàn: đập cắm sàn + vùng sao chậm
+        else if (ht == 2) // Anh Bảy — Long Trời Lở Đất: đập cắm sàn + vùng chấn động chậm
         {
-            me.jumpV = 4.4f * me.jumpStat;
+            if (me.animator == null) me.jumpV = 4.4f * me.jumpStat;
             var zt = new Vector3(openX * .94f, .05f, -3.2f);
             fireZonePos = zt; fireZoneTeam = 0; fireZoneT = 5f;
             if (CanTouch("slam")) { pendPerfect = true; PlayerKickTo(zt, 1f, "slam", -1f, "ultimate"); }
             else { comboKind = "high"; comboWindow = 2.6f; PlayClip(me, "ultimate"); }
-            Toast("Sao Vàng Cắm Sàn: vùng sao làm chậm đối thủ");
+            Toast(LS("Long Trời Lở Đất: vùng chấn động làm chậm đối thủ", "Earth Shatter: shock zone slows opponent"));
         }
-        else // Chị Đại — Cứu Thần Tốc: vòng cứu hút cầu về chân
+        else // Tiểu Mai — Mai Rơi Cắm Sàn: đạp cầu cắm sàn như cánh mai rơi
         {
-            rescueRingT = 4f; PlayerDashRescue(); PlayClip(me, "ultimate");
-            Toast("Cứu Thần Tốc: vòng cứu hút cầu về chân");
+            if (me.animator == null) me.jumpV = 4.4f * me.jumpStat;
+            Burst(me.pos + Vector3.up * .9f, new Color(1f, .55f, .65f), 30, 2.8f);
+            Burst(me.pos + Vector3.up * .9f, new Color(1f, .80f, .20f), 22, 2.4f);
+            if (CanTouch("slam")) { pendPerfect = true; PlayerKickTo(new Vector3(openX, .05f, -3.1f), 1f, "slam", -1f, "ultimate"); }
+            else { comboKind = "high"; comboWindow = 2.6f; PlayClip(me, "ultimate"); Toast(LS("Đập cắm sàn: tâng cao + giữ ĐÁ", "Floor slam: high toss + hold KICK")); }
         }
     }
     void UpdateJuggleBuffer(float dt)
@@ -2283,10 +2311,10 @@ public partial class Game : MonoBehaviour
             juggleBufferT = 0;
             if (IncomingToMe()) PlayerReceive();
             else if (selMode == 2 && !netHost)
-            { GuestTouch("juggle"); GuestSendAction("A|" + netId + "|juggle|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1)); PlayClip(me, "juggleLow"); }
+            { GuestTouch("juggle"); GuestSendAction("A|" + netId + "|juggle|0|0|.35|0|" + ((rescuePrimeT > 0f || rescueRingT > 0f) ? "rescue" : "juggle") + "|" + (heroBuffT > 0f ? selChar : -1)); PlayClip(me, "juggleLow"); }
             else DoKick(me, FootPoint(me), .35f, "juggle");
         }
-        else if (juggleBufferT <= 0 && phase == "rally") Toast("Chưa tới cầu — chạy lại gần!");
+        else if (juggleBufferT <= 0 && phase == "rally") Toast(LS("Chưa tới cầu — chạy lại gần!", "Not at the shuttle — move closer!"));
     }
     // holdT = thời gian giữ nút ĐÁ (giây, -1 nếu không rõ): tâng cao +
     // giữ ĐÁ >= 0.38s = ĐẬP SÀN, nhấp ĐÁ = MÓC. Vuốt/không rõ thời gian
@@ -2302,13 +2330,13 @@ public partial class Game : MonoBehaviour
                 StartFlightFx(me, shuttlePos, power, "serve", pendPerfect);
                 GuestSendAction(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "A|{3}|serve|{0:F2}|{1:F2}|{2:F2}", target.x, target.z, power, netId) + (pendPerfect ? "|1" : "|0") +
-                    "|serve|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
+                    "|serve|" + (heroBuffT > 0f ? selChar : -1));
                 PlayClip(me, "serve"); return;
             }
-            if (comboWindow > 0 && comboKind == "high") Toast("PHÁT CẦU!");
+            if (comboWindow > 0 && comboKind == "high") Toast(LS("PHÁT CẦU!", "SERVE!"));
             comboWindow = 0;
             DoKick(me, target, power, "serve");
-            if (target.z < -4.25f) Toast("Quá lực! Cầu bay ra ngoài");
+            if (target.z < -4.25f) Toast(LS("Quá lực! Cầu bay ra ngoài", "Too strong! Shuttle goes out"));
             return;
         }
         string fxKind = "";
@@ -2316,11 +2344,11 @@ public partial class Game : MonoBehaviour
         // định chiêu. Tâng cao+XOÁY=Quét, tâng cao+ĐÁ=Móc, tâng cao+giữ
         // ĐÁ=Đập sàn, XOÁY+ĐÁ=đá cong, CỨU+ĐÁ=Phản công.
         if (kind == "spin" && comboWindow > 0 && comboKind == "high")
-        { kind = "sweep"; comboWindow = 0; me.jumpV = Mathf.Max(me.jumpV, 3.4f * me.jumpStat); power = Mathf.Max(power, .80f); Toast("QUÉT CẦU!"); }
+        { kind = "sweep"; comboWindow = 0; me.jumpV = Mathf.Max(me.jumpV, 3.4f * me.jumpStat); power = Mathf.Max(power, .80f); Toast(LS("QUÉT CẦU!", "SWEEP!")); }
         else if (kind == "kick" && comboWindow > 0 && comboKind == "high")
-        { kind = holdT >= .38f || (holdT < 0f && power > .78f) ? "slam" : "fire"; me.jumpV = Mathf.Max(me.jumpV, (kind == "slam" ? 4.2f : 3.8f) * me.jumpStat); power = Mathf.Max(power, kind == "slam" ? .92f : .82f); comboWindow = 0; Toast(kind == "slam" ? "ĐẬP SÀN!" : "MÓC TRÊN KHÔNG!"); }
-        else if (kind == "kick" && spinPrimeT > 0) { kind = "spin"; spinPrimeT = 0; Toast("ĐÁ CONG XOÁY!"); }
-        else if (kind == "kick" && rescuePrimeT > 0) { kind = "counter"; power = Mathf.Min(1f, power * 1.18f + .08f); rescuePrimeT = 0; fxKind = "counter"; Toast("PHẢN CÔNG SAU CỨU!"); }
+        { kind = holdT >= .38f || (holdT < 0f && power > .78f) ? "slam" : "fire"; me.jumpV = Mathf.Max(me.jumpV, (kind == "slam" ? 4.2f : 3.8f) * me.jumpStat); power = Mathf.Max(power, kind == "slam" ? .92f : .82f); comboWindow = 0; Toast(kind == "slam" ? LS("ĐẬP SÀN!", "FLOOR SLAM!") : LS("MÓC TRÊN KHÔNG!", "AIR HOOK!")); }
+        else if (kind == "kick" && spinPrimeT > 0) { kind = "spin"; spinPrimeT = 0; Toast(LS("ĐÁ CONG XOÁY!", "CURVED SPIN KICK!")); }
+        else if (kind == "kick" && rescuePrimeT > 0) { kind = "counter"; power = Mathf.Min(1f, power * 1.18f + .08f); rescuePrimeT = 0; fxKind = "counter"; Toast(LS("PHẢN CÔNG SAU CỨU!", "COUNTER AFTER RESCUE!")); }
         if (!CanTouch(kind)) return;
         if (selMode == 2 && !netHost)
         {
@@ -2329,7 +2357,7 @@ public partial class Game : MonoBehaviour
             string sendFx = (fxKind != "" ? fxKind : kind) + (clipOverride == "ultimate" ? "+ulti" : "");
             GuestSendAction(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "A|{4}|{0}|{1:F2}|{2:F2}|{3:F2}", kind, target.x, target.z, power, netId) + (pendPerfect ? "|1" : "|0") +
-                "|" + sendFx + "|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
+                "|" + sendFx + "|" + (heroBuffT > 0f ? selChar : -1));
             pendPerfect = false; PlayClip(me, clipOverride != "" ? clipOverride : kind); return;
         }
         float cost = kind == "fire" || kind == "jump" || kind == "slam" ? .13f
@@ -2350,9 +2378,9 @@ public partial class Game : MonoBehaviour
             power = Mathf.Min(1f, power * 1.12f); // Anh Bảy: lực đập
         int maxT2 = maxTouches == 0 ? 99 : maxTouches;
         if (lastTouchTeam == 0 && touches >= maxT2 - 1 && kind != "juggle")
-        { power = Mathf.Min(1f, power * 1.15f); AddHype(8, false); Toast("Chạm cuối áp lực +15%!"); }
+        { power = Mathf.Min(1f, power * 1.15f); AddHype(8, false); Toast(LS("Chạm cuối áp lực +15%!", "Final touch pressure +15%!")); }
         DoKick(me, target, power, kind, -1, fxKind, clipOverride);
-        if (target.z < -4.25f) Toast("Quá lực! Cầu bay ra ngoài");
+        if (target.z < -4.25f) Toast(LS("Quá lực! Cầu bay ra ngoài", "Too strong! Shuttle goes out"));
     }
     // Quá lực: càng dư lực càng bay xa khỏi vạch cuối sân (|z| 4.25)
     Vector3 OverHit(Vector3 target, float power)
@@ -2403,10 +2431,10 @@ public partial class Game : MonoBehaviour
         {
             if (comboWindow > 0 && comboKind == "high" && CanTouch("sweep"))
             { skillCd[i] = 6; comboWindow = 0; me.jumpV = Mathf.Max(me.jumpV, 3.4f * me.jumpStat);
-              PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.8f : 1.8f, .05f, -2.4f), .84f, "sweep"); Toast("QUÉT CẦU!"); }
+              PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.8f : 1.8f, .05f, -2.4f), .84f, "sweep"); Toast(LS("QUÉT CẦU!", "SWEEP!")); }
             else if (comboWindow > 0 && comboKind == "low" && CanTouch("spin"))
-            { skillCd[i] = 6; comboWindow = 0; PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.5f : 1.5f, .05f, -1.15f), .58f, "spin"); Toast("XOÁY SÁT LƯỚI!"); }
-            else { spinPrimeT = 2.6f; Toast("XOÁY sẵn sàng — ĐÁ để đá cong"); }
+            { skillCd[i] = 6; comboWindow = 0; PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.5f : 1.5f, .05f, -1.15f), .58f, "spin"); Toast(LS("XOÁY SÁT LƯỚI!", "NET SPIN!")); }
+            else { spinPrimeT = 2.6f; Toast(LS("XOÁY sẵn sàng — ĐÁ để đá cong", "SPIN ready — KICK to curve")); }
         }
         else if (i == 1) // fire smash
         {
@@ -2418,7 +2446,7 @@ public partial class Game : MonoBehaviour
         {
             if (comboWindow > 0 && comboKind == "high" && CanTouch("cup"))
             { skillCd[i] = 2.5f; comboWindow = 0;
-              PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.6f : 1.6f, .05f, -2.7f), .60f, "cup"); Toast("CÚP CẦU!"); return; }
+              PlayerKickTo(new Vector3(me.pos.x >= 0 ? -1.6f : 1.6f, .05f, -2.7f), .60f, "cup"); Toast(LS("CÚP CẦU!", "CUP!")); return; }
             skillCd[i] = HeroTypeOf(selChar) == 3 ? 1.4f : 2f; // GDD dash CD 2s, Libero -30%
             PlayerDashRescue();
         }
@@ -2432,7 +2460,7 @@ public partial class Game : MonoBehaviour
                 if (selMode == 2 && !netHost)
                 {
                     StartFlightFx(me, shuttlePos, .85f, "block", false);
-                    GuestSendAction("A|" + netId + "|block|0|0|0|0|block|" + (heroBuffT > 0f ? HeroTypeOf(selChar) : -1));
+                    GuestSendAction("A|" + netId + "|block|0|0|0|0|block|" + (heroBuffT > 0f ? selChar : -1));
                     return;
                 }
                 shuttleVel = new Vector3(shuttleVel.x * .25f, 1.5f, -2.8f);
@@ -2479,12 +2507,12 @@ public partial class Game : MonoBehaviour
         {
             // vuốt vòng qua đầu/curved khi cầu cao = CÚP cong; cầu thấp = XOÁY
             if (highBallSwipe && CanTouch("cup"))
-            { comboWindow = 0; Toast("CÚP CẦU!"); PlayerKickTo(shot, Mathf.Max(power, .55f), "cup"); return; }
+            { comboWindow = 0; Toast(LS("CÚP CẦU!", "CUP!")); PlayerKickTo(shot, Mathf.Max(power, .55f), "cup"); return; }
             if (comboWindow > 0 && comboKind == "low" && CanTouch("spin")) { PlayerSkill(0); return; }
-            if (skillCd[0] > 0) { Toast("XOÁY đang hồi!"); return; }
+            if (skillCd[0] > 0) { Toast(LS("XOÁY đang hồi!", "SPIN is cooling down!")); return; }
             spinPrimeT = 2.6f;
             if (CanTouch("spin") || phase == "serve") PlayerKickTo(shot, Mathf.Max(power, .58f)); // kick + spinPrime = đá cong
-            else Toast("XOÁY sẵn sàng — vuốt lên để đá cong");
+            else Toast(LS("XOÁY sẵn sàng — vuốt lên để đá cong", "SPIN ready — swipe up to curve"));
             return;
         }
         // vuốt ngang: dài + cầu cao = QUÉT ngang; còn lại dash/lướt cứu
@@ -2492,8 +2520,8 @@ public partial class Game : MonoBehaviour
         {
             if (highBallSwipe && len > H * .16f && CanTouch("sweep"))
             { comboWindow = 0; me.jumpV = Mathf.Max(me.jumpV, 3.4f * me.jumpStat);
-              Toast("QUÉT CẦU!"); PlayerKickTo(shot, Mathf.Max(power, .80f), "sweep"); return; }
-            if (skillCd[2] > 0) { Toast("CỨU đang hồi!"); return; }
+              Toast(LS("QUÉT CẦU!", "SWEEP!")); PlayerKickTo(shot, Mathf.Max(power, .80f), "sweep"); return; }
+            if (skillCd[2] > 0) { Toast(LS("CỨU đang hồi!", "RESCUE is cooling down!")); return; }
             skillCd[2] = HeroTypeOf(selChar) == 3 ? 1.4f : 2f;
             PlayerDashRescue(Mathf.Sign(d.x));
             return;
@@ -2504,12 +2532,12 @@ public partial class Game : MonoBehaviour
             if (highBall && speed > H * .85f && CanTouch("slam"))
             {
                 comboWindow = 0; me.jumpV = Mathf.Max(me.jumpV, 4.2f * me.jumpStat);
-                Toast("ĐẬP SÀN!");
+                Toast(LS("ĐẬP SÀN!", "FLOOR SLAM!"));
                 PlayerKickTo(shot, Mathf.Max(power, .92f), "slam");
             }
             else // cầu thấp: cứu; cứu xong vuốt lên ngay là phản công (rescuePrimeT)
             {
-                if (skillCd[2] > 0) { Toast("CỨU đang hồi!"); return; }
+                if (skillCd[2] > 0) { Toast(LS("CỨU đang hồi!", "RESCUE is cooling down!")); return; }
                 skillCd[2] = HeroTypeOf(selChar) == 3 ? 1.4f : 2f;
                 PlayerDashRescue();
             }
@@ -2594,7 +2622,7 @@ public partial class Game : MonoBehaviour
                     { PlayerSkill(0); aiming = false; chargeKind = ""; continue; }
                     int cdi = chargeKind == "spin" ? 0 : -1;
                     Vector3 shot = OverHit(aimTarget, aimPower); // chỉ cú tự ngắm, không áp cho bot/hero
-                    if (cdi >= 0 && skillCd[cdi] > 0) Toast("Chiêu đang hồi!");
+                    if (cdi >= 0 && skillCd[cdi] > 0) Toast(LS("Chiêu đang hồi!", "Skill is cooling down!"));
                     else if (chargeKind != "" && (CanTouch(chargeKind) || phase == "serve"))
                     {
                         if (chargeKind == "spin") skillCd[0] = 6;
@@ -2882,7 +2910,7 @@ public partial class Game : MonoBehaviour
             case "counter":
                 state = "11_PhanCong"; contactNorm = .40f; estDur = .80f; speed = 1.7f; return true;
             case "ultimate":
-                state = "12_Ultimate"; contactNorm = .55f; estDur = 1.40f; speed = 1.4f; return true;
+                state = "12_Ultimate"; contactNorm = .479f; estDur = 2.0f; speed = 1.15f; return true; // frame 23/48
             case "celebrate": case "lose":
                 state = "Idle"; contactNorm = 0f; estDur = 1.15f; speed = 1f; return true;
             default:
@@ -3239,7 +3267,7 @@ public partial class Game : MonoBehaviour
     {
         if (updateUrl != "") { Application.OpenURL(updateUrl); return; }
         if (updateChecking) return;
-        updateChecking = true; Toast("Đang kiểm tra cập nhật GitHub...");
+        updateChecking = true; Toast(LS("Đang kiểm tra cập nhật GitHub...", "Checking GitHub for updates..."));
         StartCoroutine(CheckUpdateCo());
     }
     System.Collections.IEnumerator CheckUpdateCo()
@@ -3249,14 +3277,14 @@ public partial class Game : MonoBehaviour
         yield return req.SendWebRequest();
         updateChecking = false;
         if (req.result != UnityEngine.Networking.UnityWebRequest.Result.Success)
-        { Toast("Không nối được GitHub — thử lại sau"); yield break; }
+        { Toast(LS("Không nối được GitHub — thử lại sau", "Cannot reach GitHub — try again later")); yield break; }
         string txt = req.downloadHandler.text;
         var mcode = System.Text.RegularExpressions.Regex.Match(txt, "\"versionCode\"\\s*:\\s*(\\d+)");
         var murl = System.Text.RegularExpressions.Regex.Match(txt, "\"apkUrl\"\\s*:\\s*\"([^\"]+)\"");
         int code = mcode.Success ? int.Parse(mcode.Groups[1].Value) : 0;
         if (code > HotStore.AppVersionCode && murl.Success)
-        { updateUrl = murl.Groups[1].Value; Toast("Có bản mới! Bấm Kiểm tra cập nhật để tải"); }
-        else Toast("Đang dùng APK mới nhất v" + HotStore.AppVersionName);
+        { updateUrl = murl.Groups[1].Value; Toast(LS("Có bản mới! Bấm Kiểm tra cập nhật để tải", "New version! Tap Check APK to download")); }
+        else Toast(LS1("Đang dùng APK mới nhất v{0}", "Latest APK v{0}", HotStore.AppVersionName));
     }
     // Tiếng còi bi trọng tài: sóng chính ~2.3kHz + hài, viên bi trong còi
     // làm âm rung ngắt quãng ~34Hz (AM) + hơi thở, nghe "trrr" như còi thật

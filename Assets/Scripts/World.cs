@@ -1052,8 +1052,78 @@ public static class World
         return netTex;
     }
 
-    // Vietnamese đá cầu shuttle: stacked-disc base + curved feather fan (no wire rings)
+    // Quả cầu Anh tạo (jianzi 25k, giữ nguyên dáng gốc): FBX từng màu ở
+    // Resources/Shuttle, pivot tâm đáy đế, cao 1.671 đơn vị, lông dài cong.
+    // style: 0 Trắng · 1 Vàng · 2 Hồng · 3 Đỏ · 4 Đỏ-đen (xen kẽ từng lông).
+    // Vật lý/quỹ đạo không đổi: chỉ thay hình, scale con 0.225 để cao ~0.27m
+    // trong trận (ShuttleSize 0.72 nhân ở Game), đế dẫn hướng như cầu cũ.
+    static readonly string[] ShuttleModelNames = { "White", "Yellow", "Pink", "Red", "RedBlack" };
+    // Màu trơn từng lớp đế + ống cắm theo bản Anh duyệt:
+    // [đĩa trên, đĩa giữa, vành hoa văn, đáy, ống]
+    static readonly Color[][] ShuttleBaseColors =
+    {
+        new[] { Hex(0xD9DEE6), Hex(0x2B3A55), Hex(0xC1272D), Hex(0x7A1620), Hex(0xF5A800) },
+        new[] { Hex(0xFFF3D6), Hex(0x3A2A12), Hex(0xD97706), Hex(0x7A3E00), Hex(0xC1272D) },
+        new[] { Hex(0xFFE3EE), Hex(0x4A1530), Hex(0xE75480), Hex(0x8E244D), Hex(0xF5A800) },
+        new[] { Hex(0xF6E7D8), Hex(0x2A1215), Hex(0xB91C1C), Hex(0x5E0F16), Hex(0xF5A800) },
+        new[] { Hex(0xEDE3D0), Hex(0x20242E), Hex(0xC1272D), Hex(0x5E0F16), Hex(0xF5A800) },
+    };
+    static Color Hex(int h) => new Color(((h >> 16) & 255) / 255f, ((h >> 8) & 255) / 255f, (h & 255) / 255f);
+    static readonly Dictionary<string, Material> shuttleMatCache = new Dictionary<string, Material>();
+    static Material ShuttleMat(string key, Color c, Texture2D tex)
+    {
+        if (shuttleMatCache.TryGetValue(key, out var m) && m != null) return m;
+        m = Mat(c, .42f, tex);
+        shuttleMatCache[key] = m;
+        return m;
+    }
     public static GameObject BuildShuttle(int style)
+    {
+        int i = Mathf.Clamp(style, 0, ShuttleModelNames.Length - 1);
+        try
+        {
+            var prefab = Resources.Load<GameObject>("Shuttle/Jianzi_" + ShuttleModelNames[i]);
+            if (prefab != null)
+            {
+                var root = new GameObject("Shuttle");
+                var model = Object.Instantiate(prefab, root.transform, false);
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
+                model.transform.localScale = Vector3.one * .225f;
+                var bc = ShuttleBaseColors[i];
+                foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+                {
+                    var mats = r.sharedMaterials;
+                    for (int k = 0; k < mats.Length; k++)
+                    {
+                        string n = mats[k] != null ? mats[k].name : "";
+                        if (n.Contains("BaseTop")) mats[k] = ShuttleMat(i + "top", bc[0], null);
+                        else if (n.Contains("BaseMiddle")) mats[k] = ShuttleMat(i + "mid", bc[1], null);
+                        else if (n.Contains("BasePattern")) mats[k] = ShuttleMat(i + "pat", bc[2], null);
+                        else if (n.Contains("BaseBottom")) mats[k] = ShuttleMat(i + "bot", bc[3], null);
+                        else if (n.Contains("Tube")) mats[k] = ShuttleMat(i + "tube", bc[4], null);
+                        else if (n.Contains("FeatherBlack"))
+                            mats[k] = ShuttleMat("rbblack", Color.white,
+                                Resources.Load<Texture2D>("Shuttle/feather_RedBlackBlack"));
+                        else if (n.Contains("FeatherRed"))
+                            mats[k] = ShuttleMat("rbred", Color.white,
+                                Resources.Load<Texture2D>("Shuttle/feather_RedBlackRed"));
+                        else
+                            mats[k] = ShuttleMat(i + "feather", Color.white,
+                                Resources.Load<Texture2D>("Shuttle/feather_" + ShuttleModelNames[i]));
+                    }
+                    r.sharedMaterials = mats;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                }
+                return root;
+            }
+        }
+        catch (System.Exception e) { Debug.LogError("BuildShuttle model failed, fallback: " + e); }
+        return BuildShuttleProcedural(style);
+    }
+
+    // Vietnamese đá cầu shuttle (dự phòng khi thiếu FBX): stacked-disc base + feather fan
+    static GameObject BuildShuttleProcedural(int style)
     {
         var root = new GameObject("Shuttle");
         Color feather = style == 1 ? new Color(1f, .86f, .08f) : style == 2 ? new Color(1f, .55f, .75f) :

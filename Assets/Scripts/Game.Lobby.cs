@@ -13,7 +13,7 @@ public partial class Game
     // thật (Game.HeroesNew.cs), không có xương Glb kiểu cũ: ghế nào
     // dựng được model mới thì lobbyNewModel bật, PoseLobbyModel chỉ
     // bob/jump/yaw root và để clip Idle tự diễn; dựng lỗi (null) thì
-    // fallback Glb charN + pose xương cũ như Chị Đại.
+    // fallback Glb charN + pose xương cũ.
     readonly Animator[] lobbyAnimators = new Animator[4];
     readonly bool[] lobbyNewModel = new bool[4];
     // Động tác idle + kéo xoay từng model trong sảnh
@@ -26,13 +26,17 @@ public partial class Game
     static readonly float[] LobbyX = { 1.15f, -1.15f, 2.6f, -2.6f }; // camera nhìn -Z: +X hiện bên trái
     const float LobbyZ = 1.25f; // ghế gần lưới: chân cao hơn, không bị thẻ nhân vật che
     // Điểm đứng trên màn hình theo ảnh concept (u từ trái, v từ trên), theo ghế 0..3
+    // Model lobby to hon ban 1.55 cu (~21%): dau van duoi logo,
+    // than khong cham panel hai ben, chan neo SeatWorld nen van
+    // cham dung mat buc, tag ten duoi buc giu nguyen.
+    const float LobbyModelHeight = 1.88f;
     static readonly Vector2[] LobbyScreen =
         { new Vector2(.37f, .56f), new Vector2(.64f, .575f), new Vector2(.515f, .575f), new Vector2(.765f, .70f) };
     bool lobbyRunning;
     // Icon cầu đá theo màu, khớp thứ tự ShuttleNames (Trắng/Vàng/Hồng/Đỏ):
     // nút chọn cầu trong lobby tự đổi icon theo selShuttle đang chọn
     static readonly string[] ShuttleIconNames =
-        { "shuttle_white", "shuttle_yellow", "shuttle_pink", "shuttle_red" };
+        { "shuttle_white", "shuttle_yellow", "shuttle_pink", "shuttle_red", "shuttle_redblack" };
     void DrawShuttleIcon(Rect chip)
     {
         int i = Mathf.Clamp(selShuttle, 0, ShuttleIconNames.Length - 1);
@@ -42,6 +46,93 @@ public partial class Game
                 tex, ScaleMode.ScaleToFit, true);
     }
     int heroPopup = -1, cardPress = -1; float cardPressT; bool cardLongFired;
+    // Keo ngang chon nhan vat/map: mui ten chi la icon trang tri,
+    // khong con nut bam. Keo vuot nguong thi khong chon nham;
+    // cham ngan van chon, an giu the van mo popup hero.
+    float charScroll, charScrollVel, charDragStartScroll; bool charScrollInit;
+    bool charDragging, charDragMoved; Vector2 charDragStart, charDragLast;
+    float mapScroll, mapScrollVel, mapDragStartScroll;
+    bool mapDragging, mapDragMoved, mapScrollInit; Vector2 mapDragStart, mapDragLast;
+
+    void UpdateDragScroll(Rect view, float maxScroll, float step, bool enabled,
+        ref float scroll, ref float vel, ref bool dragging, ref bool moved,
+        ref Vector2 start, ref Vector2 last, ref float startScroll)
+    {
+        var ev = Event.current;
+        if (!enabled) { dragging = false; moved = false; return; }
+        if (ev.type == EventType.MouseDown && ev.button == 0 && view.Contains(ev.mousePosition))
+        {
+            dragging = true; moved = false;
+            start = last = ev.mousePosition; startScroll = scroll; vel = 0f;
+        }
+        else if (dragging && ev.type == EventType.MouseDrag)
+        {
+            float raw = startScroll - (ev.mousePosition.x - start.x);
+            if (raw < 0f) raw *= .35f;
+            else if (raw > maxScroll) raw = maxScroll + (raw - maxScroll) * .35f;
+            float dt = Mathf.Max(Time.unscaledDeltaTime, .001f);
+            vel = Mathf.Lerp(vel, (raw - scroll) / dt, .35f);
+            scroll = raw; last = ev.mousePosition;
+            if (Mathf.Abs(ev.mousePosition.x - start.x) > 8f) moved = true;
+            if (moved) ev.Use();
+        }
+        else if (dragging && ev.type == EventType.MouseUp)
+        {
+            dragging = false;
+            if (moved) ev.Use();
+        }
+        else if (!dragging && ev.type == EventType.Repaint)
+        {
+            float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, .05f);
+            if (dt <= 0f) return;
+            if (Mathf.Abs(vel) > 45f && scroll >= 0f && scroll <= maxScroll)
+            {
+                scroll += vel * dt;
+                vel *= Mathf.Exp(-4.5f * dt);
+            }
+            else
+            {
+                vel = 0f;
+                float target = step > 0f
+                    ? Mathf.Clamp(Mathf.Round(scroll / step) * step, 0f, maxScroll)
+                    : Mathf.Clamp(scroll, 0f, maxScroll);
+                scroll = Mathf.Lerp(scroll, target, 1f - Mathf.Exp(-11f * dt));
+                if (Mathf.Abs(scroll - target) < .15f) scroll = target;
+            }
+            scroll = Mathf.Clamp(scroll, -step * .45f, maxScroll + step * .45f);
+        }
+    }
+
+    void DrawScrollArrow(Rect r, string label)
+    {
+        // Icon mũi tên Anh gửi: chỉ chỉ hướng kéo ngang (nhân vật/map), không bấm.
+        var tex = MenuTex(label == "<" ? "icon_arrow_left" : "icon_arrow_right");
+        if (tex != null)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            GUI.DrawTexture(new Rect(r.x + (r.width - s) / 2f, r.y + (r.height - s) / 2f, s, s),
+                tex, ScaleMode.ScaleToFit, true);
+            return;
+        }
+        Circle(new Rect(r.x, r.y + 3, r.width, r.height), new Color(.02f, .12f, .30f, .35f));
+        Circle(r, new Color(.08f, .48f, .92f, .96f));
+        ShadowText(r, label, St(stBtn, 20), Color.white);
+    }
+
+    // Icon X đỏ nút tròn kính viền pha lê, cùng họ icon mũi tên xanh:
+    // nút đá bot/khách trong lobby, thay dấu ✕ chữ cũ.
+    bool KickIconBtn(Rect r)
+    {
+        var tex = MenuTex("icon_close_red");
+        if (tex != null)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            GUI.DrawTexture(new Rect(r.x + (r.width - s) / 2f, r.y + (r.height - s) / 2f, s, s),
+                tex, ScaleMode.ScaleToFit, true);
+            return GUI.Button(r, "", stInvisible);
+        }
+        return RedBtn(r, "✕");
+    }
     bool lobbyInviteOpen; // bấm dấu + ghế trống: mở mời bạn bè
     int lobbyInvitePage;
     string lobbyInviteRoom = ""; // mã phòng lúc mở panel, rời/đổi phòng thì tự đóng
@@ -91,43 +182,124 @@ public partial class Game
 
     // Bục vẽ bằng tấm 3D nằm SAU model, nên model không bao giờ bị bục che
     // (IMGUI luôn vẽ đè lên 3D nên không vẽ bục bằng GUI được)
-    readonly GameObject[] lobbyPads = new GameObject[4];
+    // 0..3: bục ghế (đội mình xanh pha lê, đối thủ đỏ);
+    // 4: bục cầu riêng cam/vàng dưới model cầu tự xoay.
+    readonly GameObject[] lobbyPads = new GameObject[5];
+    GameObject lobbyShuttle;
+    int lobbyShuttleStyle = -1;
+    float lobbyShuttleYaw, lobbyShuttleSpin; // giữ góc khi đổi màu, tốc độ ramp lại mượt
+    static readonly Vector2 LobbyShuttleScreen = new Vector2(.615f, .84f);
+
+    bool LobbyOwnTeam(int seat)
+    {
+        int own = mySeat >= 0 ? mySeat & 1 : 0;
+        return (seat & 1) == own;
+    }
+
+    Texture2D LobbyPadTex(int seat, out Color tint)
+    {
+        tint = Color.white;
+        if (seat >= 4)
+        {
+            var gold = MenuTex("pad_gold");
+            if (gold != null) return gold;
+            tint = new Color(1f, .72f, .25f, 1f);
+            return MenuTex("pad_crystal");
+        }
+        if (LobbyOwnTeam(seat)) return MenuTex("pad_crystal");
+        var red = MenuTex("pad_red");
+        if (red != null) return red;
+        tint = new Color(1f, .35f, .30f, 1f);
+        return MenuTex("pad_crystal");
+    }
+
+    Vector3 LobbyShuttleWorld()
+    {
+        if (cam != null)
+        {
+            var ray = cam.ViewportPointToRay(new Vector3(
+                LobbyShuttleScreen.x, 1f - LobbyShuttleScreen.y, 0));
+            if (new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float d))
+                return ray.GetPoint(d);
+        }
+        return new Vector3(-.9f, 0, 2.4f);
+    }
+
+    void PlaceLobbyPad(int i, Vector3 worldFoot, float k, float behind)
+    {
+        var tex = LobbyPadTex(i, out var tint);
+        if (tex == null) return;
+        if (lobbyPads[i] == null)
+        {
+            var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(q.GetComponent<Collider>());
+            q.GetComponent<Renderer>().material = new Material(Shader.Find("Unlit/Transparent"));
+            q.layer = LobbyLayer;
+            q.transform.SetParent(cam.transform, false);
+            lobbyPads[i] = q;
+        }
+        var mat = lobbyPads[i].GetComponent<Renderer>().material;
+        mat.mainTexture = tex;
+        mat.color = tint;
+        var foot = cam.WorldToViewportPoint(worldFoot + Vector3.up * .02f);
+        // cùng khung với SeatPadRect để nút bấm và bảng tên vẫn khớp
+        var r = SeatPadRect(foot.x * uiW, (1 - foot.y) * UH, k);
+        float depth = foot.z + behind; // lùi sau model (cả khi vung tay, xoay người)
+        var center = new Vector3(r.center.x / uiW, 1 - r.center.y / UH, depth);
+        float h = 2f * depth * Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad);
+        var tr = lobbyPads[i].transform;
+        tr.localPosition = cam.transform.InverseTransformPoint(cam.ViewportToWorldPoint(center));
+        tr.localScale = new Vector3(r.width / uiW * h * cam.aspect, r.height / UH * h, 1);
+    }
 
     void UpdateLobbyPads()
     {
-        var tex = MenuTex("pad_crystal");
-        if (lobbyBackdrop == null || tex == null || uiW <= 0) return;
+        if (lobbyBackdrop == null || uiW <= 0) return;
         for (int i = 0; i < 4; i++)
+            PlaceLobbyPad(i, SeatWorld(i), i == 3 ? .76f : .60f, 1.2f);
+        PlaceLobbyPad(4, LobbyShuttleWorld(), .68f, .55f);
+    }
+
+    // Model cầu đang chọn đứng trên bục cam/vàng và tự xoay quanh
+    // trục đế. Đổi màu chỉ dựng lại model, giữ nguyên góc xoay rồi
+    // tăng tốc lại dần; mở popup/mời bạn thì chậm dần tới dừng,
+    // đóng popup lại quay tiếp, không giật góc.
+    void UpdateLobbyShuttle()
+    {
+        if (cam == null) return;
+        int style = Mathf.Clamp(selShuttle, 0, ShuttleNames.Length - 1);
+        if (lobbyShuttle == null || lobbyShuttleStyle != style)
         {
-            if (lobbyPads[i] == null)
+            if (lobbyShuttle != null) Destroy(lobbyShuttle);
+            lobbyShuttle = World.BuildShuttle(style);
+            lobbyShuttleStyle = style;
+            lobbyShuttleSpin = 0f;
+            if (lobbyShuttle != null)
             {
-                var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                Destroy(q.GetComponent<Collider>());
-                q.GetComponent<Renderer>().material = new Material(Shader.Find("Unlit/Transparent"));
-                q.layer = LobbyLayer;
-                q.transform.SetParent(cam.transform, false);
-                lobbyPads[i] = q;
+                SetLobbyLayer(lobbyShuttle);
+                lobbyShuttle.transform.localScale = Vector3.one * 1.45f;
             }
-            lobbyPads[i].GetComponent<Renderer>().material.mainTexture = tex;
-            var foot = cam.WorldToViewportPoint(SeatWorld(i) + Vector3.up * .02f);
-            // cùng khung với SeatPadRect để nút bấm và bảng tên vẫn khớp
-            var r = SeatPadRect(foot.x * uiW, (1 - foot.y) * UH, i == 3 ? .76f : .60f);
-            float depth = foot.z + 1.2f; // lùi sau model (cả khi vung tay, xoay người)
-            var center = new Vector3(r.center.x / uiW, 1 - r.center.y / UH, depth);
-            float h = 2f * depth * Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad);
-            var tr = lobbyPads[i].transform;
-            tr.localPosition = cam.transform.InverseTransformPoint(cam.ViewportToWorldPoint(center));
-            tr.localScale = new Vector3(r.width / uiW * h * cam.aspect, r.height / UH * h, 1);
         }
+        if (lobbyShuttle == null) return;
+        float target = heroPopup >= 0 || lobbyInviteOpen ? 0f : 1f;
+        lobbyShuttleSpin = Mathf.Lerp(lobbyShuttleSpin, target,
+            1f - Mathf.Exp(-5f * Time.deltaTime));
+        float smooth = lobbyShuttleSpin * lobbyShuttleSpin * (3f - 2f * lobbyShuttleSpin);
+        lobbyShuttleYaw = Mathf.Repeat(
+            lobbyShuttleYaw + 42f * smooth * Time.deltaTime, 360f);
+        lobbyShuttle.transform.position = LobbyShuttleWorld();
+        lobbyShuttle.transform.rotation = Quaternion.Euler(0, lobbyShuttleYaw, 0);
     }
 
     void CloseLobbyBackdrop()
     {
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < lobbyPads.Length; i++)
         {
             if (lobbyPads[i] != null) Destroy(lobbyPads[i]);
             lobbyPads[i] = null;
         }
+        if (lobbyShuttle != null) Destroy(lobbyShuttle);
+        lobbyShuttle = null; lobbyShuttleStyle = -1; lobbyShuttleSpin = 0f;
         lobbyBgTex = null;
         if (lobbyBackdrop == null) return;
         if (cam != null) cam.cullingMask = lobbyOldMask;
@@ -204,6 +376,7 @@ public partial class Game
         {
             UpdateLobbyBackdrop();
             UpdateLobbyPads();
+            UpdateLobbyShuttle();
             UpdateLobbyDrag();
             for (int i = 0; i < 4; i++)
             {
@@ -217,7 +390,7 @@ public partial class Game
                     GameObject model = null;
                     if (IsNewHero(want))
                     {
-                        model = BuildHeroModel(want, 1.55f, out var anim);
+                        model = BuildHeroModel(want, LobbyModelHeight, out var anim);
                         if (model != null)
                         {
                             lobbyAnimators[i] = anim; lobbyNewModel[i] = true;
@@ -225,11 +398,14 @@ public partial class Game
                             PlayHeroClip(anim, "Idle", (i * .23f) % 1f, 1f);
                         }
                     }
-                    if (model == null) // Chị Đại / hero dữ liệu / hero mới dựng lỗi
-                        model = Glb.BuildCharacter("char" + want, CharTex(want, i == mySeat ? selOutfit : 0), 1.55f, false, out lobbyBones[i]);
+                    if (model == null) // hero dữ liệu / hero mới dựng lỗi
+                        model = Glb.BuildCharacter("char" + LegacyCharIdx(want), CharTex(want, i == mySeat ? selOutfit : 0), LobbyModelHeight, false, out lobbyBones[i]);
                     lobbyModels[i] = model;
                     SetLobbyLayer(lobbyModels[i]);
-                    lobbyFoot[i] = LobbyFootOffset(lobbyModels[i], lobbyNewModel[i]);
+                    // Hero moi da can chan ve goc wrapper trong BuildHeroModel;
+                    // khong cong bounds offset lan hai (Ho bay tren logo v1.15.4).
+                    lobbyFoot[i] = lobbyNewModel[i] ? Vector3.zero
+                        : LobbyFootOffset(lobbyModels[i], false);
                     lobbyChars[i] = want;
                 }
                 PoseLobbyModel(i);
@@ -391,21 +567,29 @@ public partial class Game
 
     // Bục mẫu B: đá pha lê trong suốt nhiều mặt quanh mặt bục kính,
     // lõi cyan phát sáng từ trong, đổ bóng. Ghế trống dấu + giữ nguyên.
-    Rect DrawSeatPad(float cx, float footY, bool empty, float k = 1f)
+    Rect DrawSeatPad(float cx, float footY, bool empty, float k = 1f, int seat = 0)
     {
-        // Bục PNG pha lê pad_crystal vẽ dưới model (ghế trống cũng
+        // Bục PNG: đội mình xanh pha lê, đối thủ đỏ (ghế trống cũng
         // có bục + dấu +), bảng tên nằm dưới bục ở DrawLobbySeats.
         float t = Time.realtimeSinceStartup;
         var pad = SeatPadRect(cx, footY, k);
+        bool own = LobbyOwnTeam(seat);
         Circle(new Rect(pad.x + pad.width * .14f, pad.yMax - 11 * k, pad.width * .72f, 15 * k),
-            new Color(0, .08f, .20f, .30f)); // bóng đổ dưới bục
-        var tex = MenuTex("pad_crystal");
+            own ? new Color(0, .08f, .20f, .30f)
+                : new Color(.25f, .02f, .02f, .30f)); // bóng đổ dưới bục
+        var tex = LobbyPadTex(seat, out var tint);
         if (tex != null)
         {
             // sảnh mới đã có bục 3D phía sau model, chỉ lobby cũ vẽ bằng GUI
-            if (lobbyPads[0] == null) GUI.DrawTexture(pad, tex, ScaleMode.StretchToFill, true);
+            if (lobbyPads[0] == null)
+            {
+                GUI.color = tint;
+                GUI.DrawTexture(pad, tex, ScaleMode.StretchToFill, true);
+                GUI.color = Color.white;
+            }
         }
-        else Circle(pad, new Color(.05f, .55f, .95f, .45f));
+        else Circle(pad, own ? new Color(.05f, .55f, .95f, .45f)
+                              : new Color(.95f, .18f, .16f, .45f));
         if (empty)
         {
             // Popup mô tả hero đang mở: ẩn dấu + ghế trống để không
@@ -414,7 +598,8 @@ public partial class Game
             {
                 float bob = Mathf.Sin(t * 2.6f) * 3f;
                 ShadowText(new Rect(cx - 30, footY - 74 + bob, 60, 52), "+",
-                    St(stBig, 48), new Color(.80f, .98f, 1f, 1f));
+                    St(stBig, 48), own ? new Color(.80f, .98f, 1f, 1f)
+                                        : new Color(1f, .42f, .38f, 1f));
             }
             return new Rect(cx - 72 * k, footY - 78, 144 * k, 118 * k + 44);
         }
@@ -445,7 +630,7 @@ public partial class Game
     {
         kickConfirmId = seats[i].id;
         kickConfirmName = string.IsNullOrEmpty(seats[i].name)
-            ? L("Người chơi", "Player") : seats[i].name;
+            ? L("Người chơi", "Player") : DisplayPlayerName(seats[i].name);
         kickConfirmUntil = Time.realtimeSinceStartup + 6f;
     }
 
@@ -459,7 +644,7 @@ public partial class Game
         Panel(new Rect(r.x, r.y + 6, r.width, r.height), new Color(0, .10f, .22f, .45f));
         Panel(r, new Color(.04f, .16f, .34f, .96f));
         ShadowText(new Rect(r.x + 16, r.y + 14, r.width - 32, 56),
-            L("Đá ", "Remove ") + kickConfirmName + L(" khỏi phòng?", " from the room?"),
+            string.Format(L("Đá {0} khỏi phòng?", "Remove {0} from the room?"), kickConfirmName),
             St(stMid, 19), Color.white);
         if (RedBtn(new Rect(r.x + 36, r.y + 84, 140, 44), L("ĐÁ", "REMOVE")))
         {
@@ -480,8 +665,8 @@ public partial class Game
         if (!CanInviteMore)
         {
             Toast(netDoubles
-                ? L("Phòng 2v2 đã đủ 4 người", "2v2 room is full (4 players)")
-                : L("Phòng 1v1 đã đủ 2 người — chọn 2v2 để mời thêm",
+                ? LS("Phòng 2v2 đã đủ 4 người", "2v2 room is full (4 players)")
+                : LS("Phòng 1v1 đã đủ 2 người — chọn 2v2 để mời thêm",
                     "1v1 room is full — switch to 2v2 to invite more"));
             return;
         }
@@ -571,7 +756,7 @@ public partial class Game
         TopBar(false);
         bool solo = netHost && netCode == "";
         int max = netDoubles ? 4 : 2;
-        ShadowText(new Rect(uiW / 2 - 250, 12, 500, 40), solo ? "CHƠI ĐƠN" : "MÃ PHÒNG: " + netCode, stBig, Color.white);
+        ShadowText(new Rect(uiW / 2 - 250, 12, 500, 40), solo ? L("CHƠI ĐƠN", "SOLO") : L("MÃ PHÒNG: ", "ROOM CODE: ") + netCode, stBig, Color.white);
         if (!solo && !netHost) ShadowText(new Rect(uiW / 2 - 250, 48, 500, 26), netStatus, St(stSmall, 15), Color.white);
 
         // tên + avatar trên đầu từng nhân vật
@@ -589,7 +774,7 @@ public partial class Game
                 if (!lobbyAvatars.TryGetValue(av, out tex)) StartCoroutine(LoadLobbyAvatar(av));
                 else if (tex != null) GUI.DrawTexture(new Rect(r.x + 4, r.y + 3, 26, 26), tex);
             }
-            Text(new Rect(r.x + 30, r.y, 108, 32), seats[i].bot ? "BOT" : (i == 0 ? "★ " : "") + seats[i].name, St(stMid, 14), Navy);
+            Text(new Rect(r.x + 30, r.y, 108, 32), seats[i].bot ? L("MÁY", "BOT") : (i == 0 ? "★ " : "") + DisplayPlayerName(seats[i].name), St(stMid, 14), Navy);
         }
 
         // bục PNG hiện sẵn mọi ghế kể cả ghế trống/ghế ngoài chế độ;
@@ -602,7 +787,7 @@ public partial class Game
             float cx = sp.x / Screen.width * uiW, y = Mathf.Min((1 - sp.y / Screen.height) * UH, 336); // bục + nút ✕ trên panel thẻ cũ (418)
             bool empty = i >= max || i >= seats.Count || SeatEmpty(seats[i]);
             float k = i == 3 ? .76f : .60f;
-            var padHit = DrawSeatPad(cx, y, empty, k);
+            var padHit = DrawSeatPad(cx, y, empty, k, i);
             if (empty)
             {
                 if (heroPopup < 0 && GUI.Button(padHit, "", stInvisible))
@@ -616,9 +801,9 @@ public partial class Game
             var pad = SeatPadRect(cx, y, k);
             if (seats[i].bot)
             {
-                if (RedBtn(new Rect(cx - 22, pad.yMax + 10, 44, 36), "✕")) KickBot(i);
+                if (KickIconBtn(new Rect(cx - 19, pad.yMax + 8, 38, 38))) KickBot(i);
             }
-            else if (RedBtn(new Rect(cx - 22, pad.yMax + 10, 44, 36), "✕")) AskKickGuest(i);
+            else if (KickIconBtn(new Rect(cx - 19, pad.yMax + 8, 38, 38))) AskKickGuest(i);
         }
 
         // đấu đơn: hàng chip chọn nhân vật cho bot đối thủ (ghế 1), nhân vật
@@ -628,12 +813,12 @@ public partial class Game
         float w = 660, x = uiW / 2 - w / 2;
         WhitePanel(new Rect(x - 12, 418, w + 24, 154));
         for (int i = 0; i < Chars.Length; i++)
-            if (Chip(new Rect(x + i * (w / Chars.Length), 424, w / Chars.Length - 6, 40), Chars[i].name, i == curChar, St(stBtn, 11)))
+            if (Chip(new Rect(x + i * (w / Chars.Length), 424, w / Chars.Length - 6, 40), HeroName(i), i == curChar, St(stBtn, 11)))
             {
                 if (pickBot)
                 {
                     seats[1].ch = i;
-                    Toast(L("Bot đối thủ: ", "Opponent bot: ") + Chars[i].name);
+                    Toast(LS1("Máy đối thủ: {0}", "Opponent bot: {0}", HeroNameAt(i, 0), HeroNameAt(i, 1), HeroNameAt(i, 2), HeroNameAt(i, 3)));
                 }
                 else
                 {
@@ -647,32 +832,32 @@ public partial class Game
         {
             if (Chip(new Rect(x, 472, 80, 40), "1 VS 1", !netDoubles)) SetDoubles(false);
             if (Chip(new Rect(x + 86, 472, 80, 40), "2 VS 2", netDoubles)) SetDoubles(true);
-            if (BlueBtn(new Rect(x + 176, 472, 116, 40), DiffNames[selDiff] + " ›", St(stBtn, 15))) { selDiff = (selDiff + 1) % DiffNames.Length; SavePrefs(); netHelloT = 0f; }
-            if (BlueBtn(new Rect(x + 298, 472, 116, 40), World.Themes[selMap].name + " ›", St(stBtn, 15)))
+            if (BlueBtn(new Rect(x + 176, 472, 116, 40), DiffName(selDiff) + " ›", St(stBtn, 15))) { selDiff = (selDiff + 1) % DiffNames.Length; SavePrefs(); netHelloT = 0f; }
+            if (BlueBtn(new Rect(x + 298, 472, 116, 40), MapName(selMap) + " ›", St(stBtn, 15)))
             {
                 selMap = (selMap + 1) % World.Themes.Length; RebuildMap(); SavePrefs(); netHelloT = 0f;
-                Toast(L("Bản đồ: ", "Map: ") + World.Themes[selMap].name);
+                Toast(LS1("Bản đồ: {0}", "Map: {0}", MapNameAt(selMap, 0), MapNameAt(selMap, 1), MapNameAt(selMap, 2), MapNameAt(selMap, 3)));
             }
             var shuttleChipOld = new Rect(x + 420, 472, 116, 40);
             bool shuttleClickedOld = Chip(shuttleChipOld, "      ✓ " + ShuttleDisplayName() + " ›", true, St(stBtn, 10));
             if (shuttleClickedOld)
             {
                 selShuttle = (selShuttle + 1) % ShuttleNames.Length; SavePrefs(); netHelloT = 0f;
-                Toast(L("Cầu: ", "Shuttle: ") + ShuttleDisplayName());
+                Toast(LS1("Cầu: {0}", "Shuttle: {0}", ShuttleNameAt(selShuttle, 0), ShuttleNameAt(selShuttle, 1), ShuttleNameAt(selShuttle, 2), ShuttleNameAt(selShuttle, 3)));
             }
             DrawShuttleIcon(shuttleChipOld);
-            if (BlueBtn(new Rect(x + 542, 472, 118, 40), "Chạm " + (maxTouches == 0 ? "∞" : maxTouches.ToString()) + " ›", St(stBtn, 15)))
+            if (BlueBtn(new Rect(x + 542, 472, 118, 40), L("Chạm ", "Hits ") + (maxTouches == 0 ? "∞" : maxTouches.ToString()) + " ›", St(stBtn, 15)))
             { maxTouches = maxTouches == 3 ? 5 : maxTouches == 5 || maxTouches == 6 ? 0 : 3; SavePrefs(); netHelloT = 0f; }
         }
-        else Text(new Rect(x, 472, w, 40), (netDoubles ? "2 VS 2" : "1 VS 1") + " · " + DiffNames[selDiff] + " · " + World.Themes[selMap].name + " · " + L("Cầu ", "Shuttle ") + ShuttleDisplayName(), St(stMid, 16), Navy);
+        else Text(new Rect(x, 472, w, 40), (netDoubles ? "2 VS 2" : "1 VS 1") + " · " + DiffName(selDiff) + " · " + MapName(selMap) + " · " + L("Cầu ", "Shuttle ") + ShuttleDisplayName(), St(stMid, 16), Navy);
 
-        if (GhostBtn(new Rect(x, 520, 150, 46), "‹ Thoát")) { lobbyInviteOpen = false; LeaveOnline(); screen = Scr.Menu; }
+        if (GhostBtn(new Rect(x, 520, 150, 46), L("‹ Thoát", "‹ Exit"))) { lobbyInviteOpen = false; LeaveOnline(); screen = Scr.Menu; }
         string last = PlayerPrefs.GetString("lastRoom", "");
-        if (last != "" && last != netCode && OrangeBtn(new Rect(12, UH - 62, 210, 46), "VÀO LẠI TRẬN " + last, St(stBtn, 17), "play"))
+        if (last != "" && last != netCode && OrangeBtn(new Rect(12, UH - 62, 210, 46), L("VÀO LẠI TRẬN ", "REJOIN ") + last, St(stBtn, 17), "play"))
         { netJoinCode = last; NetJoinRoom(); }
         if (netHost)
         {
-            if (OrangeBtn(new Rect(x + 450, 520, 210, 46), "BẮT ĐẦU", St(stBtn, 24), "play"))
+            if (OrangeBtn(new Rect(x + 450, 520, 210, 46), L("BẮT ĐẦU", "START"), St(stBtn, 24), "play"))
             {
                 FillSeatsWithBots();
                 StartLobby();
@@ -681,7 +866,7 @@ public partial class Game
             {
                 netJoinCode = GUI.TextField(new Rect(x + 180, 524, 160, 38), netJoinCode.ToUpperInvariant(), 6,
                     new GUIStyle(GUI.skin.textField) { fontSize = 24, alignment = TextAnchor.MiddleCenter });
-                if (BlueBtn(new Rect(x + 346, 524, 90, 38), "VÀO", St(stBtn, 18))) NetJoinRoom();
+                if (BlueBtn(new Rect(x + 346, 524, 90, 38), L("VÀO", "JOIN"), St(stBtn, 18))) NetJoinRoom();
                 // rủ bạn bè ngay trong sảnh
                 for (int i = 0; i < friends.Count && i < 5; i++)
                     if (BlueBtn(new Rect(12, 90 + i * 52, 180, 44), "+ " + friends[i].name, St(stBtn, 14))) Invite(friends[i]);
@@ -770,11 +955,39 @@ public partial class Game
                 (1 - sp2.y / Screen.height) * UH);
         }
         order.Sort((a, b) => pos[a].y.CompareTo(pos[b].y));
+        // Bục cầu cam/vàng: sảnh mới là tấm 3D sau model cầu tự xoay;
+        // thiếu backdrop thì vẽ GUI dự phòng. Bấm vào cầu/bục để đổi
+        // màu kế tiếp (chủ phòng), khách chỉ xem màu chủ phòng chọn.
+        {
+            float sx = LobbyShuttleScreen.x * uiW, sy = LobbyShuttleScreen.y * UH;
+            var spad = SeatPadRect(sx, sy, .68f);
+            if (lobbyPads[4] == null)
+            {
+                var stex = LobbyPadTex(4, out var stint);
+                if (stex != null)
+                {
+                    GUI.color = stint;
+                    GUI.DrawTexture(spad, stex, ScaleMode.StretchToFill, true);
+                    GUI.color = Color.white;
+                }
+            }
+            var shit = new Rect(spad.x, spad.y - 118, spad.width, spad.height + 118);
+            if (heroPopup < 0 && GUI.Button(shit, "", stInvisible))
+            {
+                if (netHost)
+                {
+                    selShuttle = (selShuttle + 1) % ShuttleNames.Length;
+                    SavePrefs(); netHelloT = 0f;
+                    Toast(LS1("Cầu: {0}", "Shuttle: {0}", ShuttleNameAt(selShuttle, 0), ShuttleNameAt(selShuttle, 1), ShuttleNameAt(selShuttle, 2), ShuttleNameAt(selShuttle, 3)));
+                }
+                else Toast(LS("Chủ phòng chọn cầu", "Host picks the shuttle"));
+            }
+        }
         foreach (int i in order)
         {
             float bx = pos[i].x, by = pos[i].y;
             bool empty = i >= MaxSeats || i >= seats.Count || SeatEmpty(seats[i]);
-            var padHit = DrawSeatPad(bx, by, empty, i == 3 ? .76f : .60f);
+            var padHit = DrawSeatPad(bx, by, empty, i == 3 ? .76f : .60f, i);
             // popup hero đang mở: ghế trống không nhận bấm xuyên panel
             if (empty && heroPopup < 0 && GUI.Button(padHit, "", stInvisible))
             {
@@ -809,19 +1022,17 @@ public partial class Game
             bool canKick = netHost && i > 0;
             // Tag tên dưới bục không có avatar/sao, chỉ tên căn giữa
             // (chừa đối xứng hai bên khi có nút ✕ đá ở đầu phải).
-            string label = seats[i].bot ? "BOT" : seats[i].name;
+            string label = seats[i].bot ? L("MÁY", "BOT") : DisplayPlayerName(seats[i].name);
             float textInset = canKick ? 36 : 12;
             ShadowText(new Rect(r.x + textInset, r.y, r.width - textInset * 2, 30),
                 label, St(stMid, 14, align: TextAnchor.MiddleCenter), Color.white);
             if (!canKick) continue;
-            // dấu ✕ đá gắn ở đầu phải biển tên
-            var xr = new Rect(r.xMax - 30, r.y + 3, 24, 24);
-            Circle(xr, new Color(.88f, .20f, .18f, .96f));
-            if (GUI.Button(xr, "", stInvisible))
+            // icon X đỏ đá gắn ở đầu phải biển tên
+            var xr = new Rect(r.xMax - 32, r.y + 1, 28, 28);
+            if (KickIconBtn(xr))
             {
                 if (seats[i].bot) KickBot(i); else AskKickGuest(i);
             }
-            ShadowText(xr, "✕", St(stMid, 14), Color.white);
         }
     }
 
@@ -839,14 +1050,14 @@ public partial class Game
             ? ImgBtn(new Rect(px + 18, y, pw - 36, 62), netDoubles ? modeNor : modeSel, "1 VS 1", 30)
             : Chip(new Rect(px + 18, y, pw - 36, 52), "1 VS 1", !netDoubles);
         if (m1 && netHost && !SetDoubles(false))
-            Toast(L("Có người thật ở ghế 2v2, chưa về 1v1 được", "Real players in 2v2 seats"));
+            Toast(LS("Có người thật ở ghế 2v2, chưa về 1v1 được", "Real players in 2v2 seats"));
         y += 68;
         bool m2 = modeSel != null && modeNor != null
             ? ImgBtn(new Rect(px + 18, y, pw - 36, 62), netDoubles ? modeSel : modeNor, "2 VS 2", 30)
             : Chip(new Rect(px + 18, y, pw - 36, 52), "2 VS 2", netDoubles);
         if (m2 && netHost) SetDoubles(true);
         y += 72;
-        ShadowText(new Rect(px + 18, y, pw - 36, 26), L("ĐỘ KHÓ BOT", "BOT DIFFICULTY"),
+        ShadowText(new Rect(px + 18, y, pw - 36, 26), L("ĐỘ KHÓ MÁY", "BOT DIFFICULTY"),
             St(stMid, 16), Yellow);
         y += 28;
         var diffSel = MenuTex("btn_difficulty_selected");
@@ -854,7 +1065,7 @@ public partial class Game
         for (int d = 0; d < 3; d++)
         {
             var dr = new Rect(px + 14 + d * ((pw - 28) / 3f), y, (pw - 28) / 3f - 5, 44);
-            string dn = langEN ? DiffNamesEn[d] : DiffNames[d].ToUpperInvariant();
+            string dn = DiffName(d, true);
             bool hit = diffSel != null && diffNor != null
                 ? ImgBtn(dr, d == selDiff ? diffSel : diffNor, dn,
                     dn.Length > 5 ? 11 : 14, labelInset: 10)
@@ -872,9 +1083,9 @@ public partial class Game
             addHit = ImgBtn(addR, addTex);
             // icon robot vẽ sẵn bên phải nút: chữ căn trong vùng trái icon
             ShadowText(new Rect(addR.x + 82, addR.y, addR.width - 146, addR.height),
-                L("THÊM BOT", "ADD BOT"), St(stBtn, 20), Color.white);
+                L("THÊM MÁY", "ADD BOT"), St(stBtn, 20), Color.white);
         }
-        else addHit = BlueBtn(addR, "+ " + L("THÊM BOT", "ADD BOT"), St(stBtn, 18));
+        else addHit = BlueBtn(addR, "+ " + L("THÊM MÁY", "ADD BOT"), St(stBtn, 18));
         GUI.color = Color.white;
         if (addHit && canAdd) AddBot();
         y += 60;
@@ -882,22 +1093,48 @@ public partial class Game
             St(stMid, 16), Yellow);
         y += 28;
         var mapR = new Rect(px + 22, y, pw - 44, 76);
-        var thumb = MapThumb(selMap);
-        if (thumb != null) GUI.DrawTexture(mapR, thumb, ScaleMode.ScaleAndCrop);
-        else Panel(mapR, World.Themes[selMap].grass);
+        float mapGap = 10f, mapStep = mapR.width + mapGap;
+        float mapMax = Mathf.Max(0f, (World.Themes.Length - 1) * mapStep);
+        if (!mapScrollInit)
+        { mapScroll = Mathf.Clamp(selMap, 0, World.Themes.Length - 1) * mapStep; mapScrollInit = true; }
+        if (!netHost && !mapDragging)
+            mapScroll = Mathf.Clamp(selMap, 0, World.Themes.Length - 1) * mapStep;
+        bool mapWasDragging = mapDragging, mapWasMoved = mapDragMoved;
+        UpdateDragScroll(mapR, mapMax, mapStep, netHost && heroPopup < 0,
+            ref mapScroll, ref mapScrollVel, ref mapDragging, ref mapDragMoved,
+            ref mapDragStart, ref mapDragLast, ref mapDragStartScroll);
+        // Tha tay sau khi keo: chot map gan nhat mot lan, khong rebuild
+        // lien tuc trong luc keo. Cham ngan vao map dang lo ra cung chon.
+        if (netHost && mapWasDragging && !mapDragging && Event.current.type == EventType.MouseUp)
+        {
+            int pick = mapWasMoved
+                ? Mathf.Clamp(Mathf.RoundToInt(mapScroll / mapStep), 0, World.Themes.Length - 1)
+                : Mathf.Clamp(Mathf.FloorToInt((mapScroll + Event.current.mousePosition.x - mapR.x) / mapStep),
+                    0, World.Themes.Length - 1);
+            if (pick != selMap)
+            { selMap = pick; RebuildMap(); SavePrefs(); netHelloT = 0f;
+              Toast(LS1("Bản đồ: {0}", "Map: {0}", MapNameAt(selMap, 0), MapNameAt(selMap, 1), MapNameAt(selMap, 2), MapNameAt(selMap, 3))); }
+            mapDragMoved = false;
+        }
+        GUI.BeginClip(mapR);
+        for (int mi = 0; mi < World.Themes.Length; mi++)
+        {
+            var mr = new Rect(mi * mapStep - mapScroll, 0, mapR.width, mapR.height);
+            if (mr.xMax < 0f || mr.x > mapR.width) continue;
+            var thumb = MapThumb(mi);
+            if (thumb != null) GUI.DrawTexture(mr, thumb, ScaleMode.ScaleAndCrop);
+            else Panel(mr, World.Themes[mi].grass);
+            ShadowText(new Rect(mr.x + 34, mr.yMax - 26, mr.width - 68, 24),
+                MapName(mi), St(stMid, 16), Color.white);
+        }
+        GUI.EndClip();
         var frameMap = MenuTex("frame_map");
         if (frameMap != null)
             GUI.DrawTexture(new Rect(mapR.x - 8, mapR.y - 8, mapR.width + 16, mapR.height + 16),
                 frameMap, ScaleMode.StretchToFill, true);
-        ShadowText(new Rect(mapR.x + 34, mapR.yMax - 26, mapR.width - 68, 24),
-            World.Themes[selMap].name, St(stMid, 16), Color.white);
-        if (netHost)
-        {
-            if (BlueBtn(new Rect(px + 2, y + 20, 34, 38), "<", St(stBtn, 20)))
-            { selMap = (selMap + World.Themes.Length - 1) % World.Themes.Length; RebuildMap(); SavePrefs(); netHelloT = 0f; }
-            if (BlueBtn(new Rect(px + pw - 36, y + 20, 34, 38), ">", St(stBtn, 20)))
-            { selMap = (selMap + 1) % World.Themes.Length; RebuildMap(); SavePrefs(); netHelloT = 0f; }
-        }
+        // Mui ten chi bao huong keo, khong phai nut bam nua.
+        DrawScrollArrow(new Rect(px + 2, y + 20, 34, 38), "<");
+        DrawScrollArrow(new Rect(px + pw - 36, y + 20, 34, 38), ">");
         y += 84;
         // cầu + số chạm cuối panel: nhãn rõ trên từng nút (trước chỉ ghi
         // "Trắng ›" nên không biết đó là chọn cầu), khách vẫn thấy
@@ -917,7 +1154,7 @@ public partial class Game
         if (shuttleClicked && netHost)
         {
             selShuttle = (selShuttle + 1) % ShuttleNames.Length; SavePrefs(); netHelloT = 0f;
-            Toast(L("Cầu: ", "Shuttle: ") + ShuttleDisplayName());
+            Toast(LS1("Cầu: {0}", "Shuttle: {0}", ShuttleNameAt(selShuttle, 0), ShuttleNameAt(selShuttle, 1), ShuttleNameAt(selShuttle, 2), ShuttleNameAt(selShuttle, 3)));
         }
         DrawShuttleIcon(shuttleChip);
         if (BlueBtn(new Rect(px + pw - 54, y + 18, 44, 34), "BO" + bestOf, St(stBtn, 12)) && netHost)
@@ -949,7 +1186,7 @@ public partial class Game
         var copyTex = MenuTex("icon_copy");
         if (copyTex != null && netCode != "" &&
             ImgBtn(new Rect(px + pw - 39, y + 12, 34, 34), copyTex))
-        { GUIUtility.systemCopyBuffer = netCode; Toast(L("Đã sao chép mã phòng", "Room code copied")); }
+        { GUIUtility.systemCopyBuffer = netCode; Toast(LS("Đã sao chép mã phòng", "Room code copied")); }
         y += 64;
         // thanh nhập mã như demo: một thanh dài, nhãn nằm trong thanh
         // khi chưa gõ, nút VÀO ở đầu phải thanh
@@ -986,7 +1223,7 @@ public partial class Game
             foreach (var f in invites)
             {
                 if (shown >= 3) break;
-                if (LobbyFriendRow(px, fy, pw, f.name + L(" rủ chơi", " invites you"), L("VÀO", "JOIN")))
+                if (LobbyFriendRow(px, fy, pw, string.Format(L("{0} rủ chơi", "{0} invites you"), DisplayPlayerName(f.name)), L("VÀO", "JOIN")))
                 {
                     netJoinCode = f.room; NetJoinRoom();
                     invites.Remove(f);
@@ -1002,8 +1239,8 @@ public partial class Game
                 {
                     if (CanInviteMore) Invite(f);
                     else Toast(netDoubles
-                        ? L("Phòng 2v2 đã đủ 4 người", "2v2 room is full (4 players)")
-                        : L("Phòng 1v1 đã đủ 2 người — chọn 2v2 để mời thêm",
+                        ? LS("Phòng 2v2 đã đủ 4 người", "2v2 room is full (4 players)")
+                        : LS("Phòng 1v1 đã đủ 2 người — chọn 2v2 để mời thêm",
                             "1v1 room is full — switch to 2v2 to invite more"));
                     return;
                 }
@@ -1033,12 +1270,10 @@ public partial class Game
                 return;
             }
             y = UH - 112;
-            ShadowText(new Rect(px, y - 26, pw, 24),
-                HasHumanOpponent
-                    ? L("Đã có người thật — online!", "Real player in — online!")
-                    : L("Chơi với bot · phòng đang mở",
-                        "Play bots · room is open"),
-                St(stSmall, 13), CyanLight);
+            if (HasHumanOpponent)
+                ShadowText(new Rect(px, y - 26, pw, 24),
+                    L("Đã có người thật — online!", "Real player in — online!"),
+                    St(stSmall, 13), CyanLight);
         }
         else
             ShadowText(new Rect(px, y + 30, pw, 52),
@@ -1061,27 +1296,29 @@ public partial class Game
 
     // Thẻ mẫu 2: màu nền từng nhân vật (gradient), chỉ nhân vật
     // đang chọn có viền vàng phát sáng + mũi tên vàng trên thẻ.
-    // Roster v1.15.0: 0 Sơn Ca · 1 Hổ Vàng · 2 Anh Bảy (không số
-    // áo) · 3 Chị Đại (số 21).
+    // Roster 8: 0 Sơn Ca · 1 Hổ Vàng · 2 Anh Bảy · 3 Tiểu Mai ·
+    // 4 Bé Tia Chớp · 5 Bé Mít · 6 Cậu Út · 7 Chị Đại.
     static readonly Color[] CharCardCols =
     {
         new Color(.06f, .50f, .82f), // Sơn Ca — xanh jean/cyan
         new Color(.62f, .47f, .09f), // Hổ Vàng — đen vàng (vàng sẫm đọc được trên panel tối)
         new Color(.82f, .12f, .14f), // Anh Bảy — đỏ sao vàng
+        new Color(.96f, .45f, .55f), // Tiểu Mai — hồng mai
+        new Color(.85f, .16f, .18f), // Bé Tia Chớp — đỏ
+        new Color(.93f, .38f, .64f), // Bé Mít — hồng
+        new Color(.05f, .68f, .60f), // Cậu Út — xanh ngọc
         new Color(.92f, .42f, .12f), // Chị Đại — đỏ cam
     };
     // Icon class theo roster mới: Kiểm soát · Bật nhảy · Lực đập · Cứu cầu
-    static readonly string[] CharClassIcons = { "\u25ce", "\u2191", "\u2726", "+" };
+    static readonly string[] CharClassIcons = { "\u25ce", "\u2191", "\u2726", "+", "\u00bb", "\u2191", "\u2726", "+" };
 
-    // Chỗ nào trước đây hiện số áo: hero mới 0..2 không có số áo
-    // nên thay icon class, Chị Đại giữ 21, nhân vật dữ liệu (4+)
-    // giữ num trong config (thiếu num thì chữ cái đầu tên).
+    // Hero mới 0..3 không số áo -> icon class; hero cũ 4..7 hiện
+    // số áo 07/12/09/21; nhân vật dữ liệu giữ num trong config.
     string CharNumOrIcon(int i)
     {
-        if (i >= 0 && i < 3) return CharClassIcons[i];
+        if (i >= 0 && i < 4) return CharClassIcons[i];
         if (i >= 0 && i < Chars.Length && !string.IsNullOrEmpty(Chars[i].num))
             return Chars[i].num;
-        if (i == 3) return "21";
         string nm = i >= 0 && i < Chars.Length ? Chars[i].name ?? "" : "";
         return nm.Length > 0 ? nm.Substring(0, 1) : "?";
     }
@@ -1110,25 +1347,32 @@ public partial class Game
     // Tên class ngắn cho huy hiệu/thanh tên thẻ mẫu 2: tách từ
     // Chars[i].cls ("Class Kiểm soát — ..."), bản Anh map roster
     // mới 0..3, nhân vật hot-update giữ nguyên chuỗi cls rút gọn.
-    string CharClassShort(int i)
-    {
-        if (langEN)
-        {
-            string[] en = { "Control", "Jump", "Power", "Rescue" };
-            if (i >= 0 && i < en.Length) return en[i];
-        }
-        string c = Chars[i].cls ?? "";
-        if (c.StartsWith("Class ")) c = c.Substring(6);
-        int dash = c.IndexOf(" \u2014");
-        if (dash > 0) c = c.Substring(0, dash);
-        return c.Trim();
-    }
+    string CharClassShort(int i) => HeroClassShort(i);
 
     // Thẻ nhân vật mẫu 2 (bo góc mềm hiện đại): nền gradient màu
     // nhân vật, mặt cận cảnh tràn khung, huy hiệu class góc trên
     // trái, thanh tên kính trong suốt hiện màu thẻ phía sau, tên +
     // class chữ thật. Khung PNG card_character(_selected) vẽ đè
     // trên cùng; thiếu khung thì viền vẽ tay cyan/vàng như cũ.
+    // Card ve (roster 8): hero moi 0..3 ban v6, hero cu 4..7 ban v7;
+    // cat phan tren tranh toan than cho mat + dang da cau tran the.
+    static readonly float[] CardArtCropX = { 0f, .02f, .16f, .18f, 0f, .04f, 0f, .18f };
+    void DrawCardFace(Rect face, int i)
+    {
+        var card = i >= 0 && i < 8 ? MenuTex("cardart_char" + i) : null;
+        if (card != null)
+        {
+            GUI.DrawTextureWithTexCoords(face, card,
+                new Rect(CardArtCropX[i], .30f, .82f, .68f));
+            return;
+        }
+        var av = MenuTex("avatar_char" + i);
+        if (av != null)
+            GUI.DrawTextureWithTexCoords(face, av, new Rect(.08f, .16f, .84f, .68f));
+        else
+            ShadowText(face, HeroName(i).Length > 0
+                ? HeroName(i).Substring(0, 1) : "?", St(stBig, 34), new Color(1, 1, 1, .85f));
+    }
     void DrawCharCard2(Rect r, int i, bool selected)
     {
         var col = i < CharCardCols.Length ? CharCardCols[i] : Chars[i].col;
@@ -1147,12 +1391,7 @@ public partial class Game
         // mặt cận cảnh tràn phần trên, chạm mép thanh tên
         float barY = r.y + r.height * .726f;
         var face = new Rect(r.x + 2, r.y + 2, r.width - 4, barY - r.y - 2);
-        var av = MenuTex("avatar_char" + i);
-        if (av != null)
-            GUI.DrawTextureWithTexCoords(face, av, new Rect(.08f, .16f, .84f, .68f));
-        else // thiếu avatar (hero dữ liệu 4+): chữ cái đầu trên nền màu thẻ
-            ShadowText(face, Chars[i].name != null && Chars[i].name.Length > 0
-                ? Chars[i].name.Substring(0, 1) : "?", St(stBig, 34), new Color(1, 1, 1, .85f));
+        DrawCardFace(face, i);
         // thanh tên kính trong suốt: chỉ phủ trắng mờ, màu thẻ hiện xuyên qua
         var bar = new Rect(r.x + 5, barY, r.width - 10, r.height * .241f);
         RoundRect(bar, new Color(1, 1, 1, .16f), 9);
@@ -1176,8 +1415,7 @@ public partial class Game
                 selected ? new Color(1f, .78f, .14f) : new Color(.35f, .85f, 1f), rad + bw);
             GUI.DrawTexture(r, CharGradientTex(i, col), ScaleMode.StretchToFill, true, 0,
                 Color.white, Vector4.zero, new Vector4(rad, rad, rad, rad));
-            if (av != null)
-                GUI.DrawTextureWithTexCoords(face, av, new Rect(.08f, .16f, .84f, .68f));
+            DrawCardFace(face, i);
             RoundRect(bar, new Color(1, 1, 1, .16f), 9);
             if (selected)
             {
@@ -1203,9 +1441,9 @@ public partial class Game
         // tên + class chữ thật, căn trái trong thanh tên
         int fs = r.width >= 84 ? 12 : r.width >= 64 ? 11 : 10;
         ShadowText(new Rect(bar.x + 7, bar.y + 1, bar.width - 12, 16),
-            Chars[i].name, St(stMid, fs, align: TextAnchor.MiddleLeft), Color.white);
+            HeroName(i), St(stMid, fs, align: TextAnchor.MiddleLeft), Color.white);
         Text(new Rect(bar.x + 7, bar.y + bar.height - 12, bar.width - 34, 11),
-            cls.ToUpperInvariant(), St(stMid, 8, align: TextAnchor.MiddleLeft),
+            lang < 2 ? cls.ToUpperInvariant() : cls, St(stMid, 8, align: TextAnchor.MiddleLeft),
             new Color(1, 1, 1, .85f));
         // 3 chấm trang trí góc phải thanh tên
         for (int d = 0; d < 3; d++)
@@ -1220,16 +1458,19 @@ public partial class Game
         bool canPickBot = netHost && seats.Count > 1 && seats[1].bot;
         int curChar = lobbyPickBotChar && canPickBot ? seats[1].ch : selChar;
         float gap = 10;
-        float cw = Mathf.Min(80f, (uiW - 548 - (Chars.Length - 1) * gap) / Chars.Length);
+        float cw = 92f;
         float chh = 104; // tỉ lệ thẻ mẫu 2 dọc hơn mẫu A
         float total = Chars.Length * cw + (Chars.Length - 1) * gap;
+        // Khung nhin hep hon tong the de keo ngang lo the tiep theo;
+        // panel van rong nhu layout Anh chot.
+        float viewW = Mathf.Min(total, 350f);
         // đáy giữa-trái như demo: sát panel trái, chừa cột phải cho BẮT ĐẦU
         float x0 = 292;
         // Panel bao ngoài: PNG panel_character_notext tái tổ hợp họa
         // tiết từ panel_mode_notext (góc cắt chéo, tab lông cầu) cùng
         // phong cách panel chế độ/bạn bè. Thiếu asset thì fallback
         // panel vẽ tay cũ, không crash.
-        var panel = new Rect(x0 - 30, UH - chh - 44, total + 60, chh + 40);
+        var panel = new Rect(x0 - 30, UH - chh - 44, viewW + 60, chh + 40);
         var panelChar = MenuTex("panel_character_notext");
         if (panelChar != null)
         {
@@ -1260,41 +1501,66 @@ public partial class Game
                     L("Của tôi", "Mine"), !lobbyPickBotChar, St(stBtn, 13)))
                 lobbyPickBotChar = false;
             if (Chip(new Rect(panel.xMax - tw - 4, panel.y - 15, tw, 30),
-                    L("Bot đối thủ", "Opponent bot"), lobbyPickBotChar, St(stBtn, 13)))
+                    L("Máy đối thủ", "Opponent bot"), lobbyPickBotChar, St(stBtn, 13)))
                 lobbyPickBotChar = true;
         }
         float y0 = panel.y + 28;
-        for (int i = 0; i < Chars.Length; i++)
+        var charView = new Rect(x0, y0, viewW, chh);
+        float charStep = cw + gap;
+        float charMax = Mathf.Max(0f, total - viewW);
+        if (!charScrollInit) // mở lobby: cuộn sẵn tới thẻ đang chọn (roster 8)
+        { charScrollInit = true; charScroll = Mathf.Clamp(curChar * charStep - (viewW - cw) / 2f, 0f, charMax); }
+        var ev = Event.current;
+        bool charWasDragging = charDragging, charWasMoved = charDragMoved;
+        UpdateDragScroll(charView, charMax, charStep, heroPopup < 0,
+            ref charScroll, ref charScrollVel, ref charDragging, ref charDragMoved,
+            ref charDragStart, ref charDragLast, ref charDragStartScroll);
+        if (charDragMoved) cardPress = -1; // dang keo: huy an giu/chon nham
+        // Cham ngan: xac dinh the theo vi tri tha tay trong khung keo.
+        if (heroPopup < 0 && charWasDragging && !charDragging &&
+            ev.type == EventType.MouseUp && !charWasMoved && !cardLongFired &&
+            charView.Contains(ev.mousePosition))
         {
-            var r = new Rect(x0 + i * (cw + gap), y0, cw, chh);
-            DrawCharCard2(r, i, i == curChar);
-            // popup hero đang mở: thẻ không nhận chạm xuyên panel,
-            // chạm ngoài popup chỉ đóng popup (DrawHeroPopup lo)
-            if (heroPopup >= 0) continue;
-            // ấn giữ card: popup chỉ số + ultimate; chạm ngắn: chọn nhân vật
-            var ev = Event.current;
-            if (ev.type == EventType.MouseDown && r.Contains(ev.mousePosition))
-            { cardPress = i; cardPressT = Time.realtimeSinceStartup; cardLongFired = false; }
-            if (cardPress == i && Input.GetMouseButton(0) && !cardLongFired &&
-                Time.realtimeSinceStartup - cardPressT > .45f)
-            { heroPopup = i; cardLongFired = true; }
-            if (GUI.Button(r, "", stInvisible) && !cardLongFired)
+            int i = Mathf.FloorToInt((charScroll + ev.mousePosition.x - x0) / charStep);
+            float inCard = (charScroll + ev.mousePosition.x - x0) - i * charStep;
+            if (i >= 0 && i < Chars.Length && inCard <= cw)
             {
                 if (lobbyPickBotChar && canPickBot)
                 {
                     seats[1].ch = i;
-                    Toast(L("Bot đối thủ: ", "Opponent bot: ") + Chars[i].name);
+                    Toast(LS1("Máy đối thủ: {0}", "Opponent bot: {0}", HeroNameAt(i, 0), HeroNameAt(i, 1), HeroNameAt(i, 2), HeroNameAt(i, 3)));
                 }
                 else
                 {
                     selChar = i; PlayerPrefs.SetInt("char", i);
-                    int meSeat = seats.FindIndex(s => s.id == netId);
+                    int meSeat = seats.FindIndex(sx => sx.id == netId);
                     if (meSeat >= 0) seats[meSeat].ch = i;
                 }
                 netHelloT = 0f;
             }
-            if (ev.type == EventType.MouseUp && cardPress == i) cardPress = -1;
         }
+        if (charWasDragging && !charDragging && ev.type == EventType.MouseUp)
+        { cardPress = -1; charDragMoved = false; }
+        GUI.BeginClip(charView);
+        for (int i = 0; i < Chars.Length; i++)
+        {
+            var r = new Rect(i * charStep - charScroll, 0, cw, chh);
+            if (r.xMax < -8f || r.x > viewW + 8f) continue;
+            DrawCharCard2(r, i, i == curChar);
+            if (heroPopup >= 0) continue;
+            // An giu khong keo: popup chi so + ultimate.
+            var globalR = new Rect(x0 + r.x, y0, cw, chh);
+            if (ev.type == EventType.MouseDown && charView.Contains(ev.mousePosition) &&
+                globalR.Contains(ev.mousePosition))
+            { cardPress = i; cardPressT = Time.realtimeSinceStartup; cardLongFired = false; }
+            if (cardPress == i && !charDragMoved && Input.GetMouseButton(0) && !cardLongFired &&
+                Time.realtimeSinceStartup - cardPressT > .45f)
+            { heroPopup = i; cardLongFired = true; charDragging = false; }
+        }
+        GUI.EndClip();
+        // Mui ten chi bao huong keo, khong phai nut bam nua.
+        DrawScrollArrow(new Rect(panel.x + 1, y0 + 33, 34, 38), "<");
+        DrawScrollArrow(new Rect(panel.xMax - 35, y0 + 33, 34, 38), ">");
         // popup hero vẽ ở cuối DrawOnline (trên cùng), không vẽ ở đây
     }
     // Popup mô tả hero (ấn giữ thẻ): cùng họ khung kính MenuV2Panel
@@ -1315,32 +1581,40 @@ public partial class Game
         var heroCol = i < CharCardCols.Length ? CharCardCols[i] : c.col;
         RoundRect(new Rect(px + 36, py + 132, pw - 72, 3),
             new Color(heroCol.r, heroCol.g, heroCol.b, .85f), 1.5f);
-        // avatar tròn trong khung frame_avatar, đồng bộ hồ sơ/menu
-        var avR = new Rect(px + 36, py + 26, 96, 96);
-        Circle(new Rect(avR.x - 4, avR.y - 4, avR.width + 8, avR.height + 8),
-            new Color(heroCol.r, heroCol.g, heroCol.b, .35f));
-        var av = MenuTex("avatar_char" + i);
-        if (av != null) DrawCircleAvatar(avR, av);
+        // card ve doc ben trai (roster 8); thieu card thi avatar tron khung
+        var cardArt = i >= 0 && i < 8 ? MenuTex("cardart_char" + i) : null;
+        if (cardArt != null)
+        {
+            var cr = new Rect(px + 36, py + 20, 96, 120);
+            RoundRect(new Rect(cr.x - 3, cr.y - 3, cr.width + 6, cr.height + 6),
+                new Color(heroCol.r, heroCol.g, heroCol.b, .85f), 12);
+            GUI.DrawTexture(cr, cardArt, ScaleMode.ScaleAndCrop, true);
+        }
         else
         {
-            Circle(avR, heroCol);
-            ShadowText(avR, CharNumOrIcon(i), St(stBig, 30), Color.white);
+            var avR = new Rect(px + 36, py + 26, 96, 96);
+            Circle(new Rect(avR.x - 4, avR.y - 4, avR.width + 8, avR.height + 8),
+                new Color(heroCol.r, heroCol.g, heroCol.b, .35f));
+            var av = MenuTex("avatar_char" + i);
+            if (av != null) DrawCircleAvatar(avR, av);
+            else
+            {
+                Circle(avR, heroCol);
+                ShadowText(avR, CharNumOrIcon(i), St(stBig, 30), Color.white);
+            }
+            var avFrame = MenuTex("frame_avatar");
+            if (avFrame != null)
+                GUI.DrawTexture(new Rect(avR.x - 13, avR.y - 13, avR.width + 26, avR.height + 26),
+                    avFrame, ScaleMode.StretchToFill, true);
         }
-        var avFrame = MenuTex("frame_avatar");
-        if (avFrame != null)
-            GUI.DrawTexture(new Rect(avR.x - 13, avR.y - 13, avR.width + 26, avR.height + 26),
-                avFrame, ScaleMode.StretchToFill, true);
-        // tên + pill vàng (số áo Chị Đại / icon class hero mới) + class, chừa góc phải cho nút đóng
-        ShadowText(new Rect(px + 152, py + 30, pw - 220, 40), c.name,
+        // tên + pill vàng (icon class hero mới) + class, chừa góc phải cho nút đóng
+        ShadowText(new Rect(px + 152, py + 30, pw - 220, 40), HeroName(i),
             St(stBig, 30, align: TextAnchor.MiddleLeft), Color.white);
         var numR = new Rect(px + pw - 118, py + 58, 52, 26);
         GlassPill(numR, new Color(.35f, .20f, .02f, .92f), GoldSoft);
         ShadowText(numR, CharNumOrIcon(i), St(stMid, 16), GoldSoft);
-        ShadowText(new Rect(px + 152, py + 74, pw - 188, 28), c.cls,
+        ShadowText(new Rect(px + 152, py + 82, pw - 188, 28), HeroClass(i),
             St(stMid, 15, align: TextAnchor.MiddleLeft), CyanLight);
-        ShadowText(new Rect(px + 152, py + 100, pw - 188, 24),
-            L("Ấn giữ thẻ để xem · chạm ngoài để đóng", "Long-press card · tap outside to close"),
-            St(stMid, 12, align: TextAnchor.MiddleLeft), new Color(.62f, .88f, 1f, .65f));
         // 4 thanh chỉ số: nhãn cyan, rãnh tối viền cyan, ruột màu hero
         // có vệt bóng, số trong pill kính vàng
         string[] labels = { L("Tốc độ", "Speed"), L("Nhảy", "Jump"), L("Lực", "Power"), L("Kiểm soát", "Control") };
@@ -1365,18 +1639,16 @@ public partial class Game
         // nội tại + ultimate: hai hàng kính riêng, chữ inset trong hàng
         // (bỏ tiền tố "Skill:"/"Ultimate:" thừa trong c.hero để không
         // thành "ULTIMATE: Ultimate: ..." như ảnh anh chụp)
-        string ult = c.hero ?? "";
-        if (ult.StartsWith("Skill: ")) ult = ult.Substring(7);
-        else if (ult.StartsWith("Ultimate: ")) ult = ult.Substring(10);
+        string ult = HeroUltimate(i, false);
         var pasR = new Rect(px + 36, py + 278, pw - 72, 40);
         GlassPill(pasR, new Color(.03f, .12f, .26f, .92f), CyanBorder);
         ShadowText(new Rect(pasR.x + 18, pasR.y, pasR.width - 36, pasR.height),
-            L("Nội tại: ", "Passive: ") + c.passive,
+            L("Nội tại: ", "Passive: ") + HeroPassive(i),
             St(stMid, 14, align: TextAnchor.MiddleLeft), Color.white);
         var ultR = new Rect(px + 36, py + 326, pw - 72, 40);
         GlassPill(ultR, new Color(.30f, .16f, .02f, .94f), GoldSoft);
         ShadowText(new Rect(ultR.x + 18, ultR.y, ultR.width - 36, ultR.height),
-            "ULTIMATE: " + ult,
+            HeroUltimate(i),
             St(stMid, 15, align: TextAnchor.MiddleLeft), GoldSoft);
         // nút đóng vòng tròn đỏ chữ X (glyph ✕ thiếu font thành ô vuông)
         var xr = new Rect(px + pw - 54, py + 16, 36, 36);

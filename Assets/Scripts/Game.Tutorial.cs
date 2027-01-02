@@ -107,19 +107,26 @@ public partial class Game
                     : L("Khi cầu tới gần, vuốt lên để đá", "When it is close, swipe up to kick"),
             L("Bạn đã sẵn sàng thi đấu", "You are ready to play") };
 
-        float w = 520, x = uiW / 2 - w / 2;
-        Panel(new Rect(x, 90, w, 78), new Color(.04f, .13f, .23f, .86f));
-        Text(new Rect(x, 96, w, 26), (tutStep < 4 ? (tutStep + 1) + "/4  " : "") + titles[tutStep],
-            stMid, Yellow);
-        Text(new Rect(x, 128, w, 30), tutOkT > 0f ? L("Tốt lắm!", "Well done!") : tasks[tutStep],
+        string tutTitle = (tutStep < 4 ? (tutStep + 1) + "/4  " : "") + titles[tutStep];
+        string tutTask = tutOkT > 0f ? L("Tốt lắm!", "Well done!") : tasks[tutStep];
+        // Panel hướng dẫn trong suốt tự co theo dòng chữ dài nhất,
+        // chừa chỗ nút Bỏ qua bên phải; dài quá trần thì xuống dòng.
+        float w = Mathf.Max(AutoTextWidth(tutTitle, stMid, 640f),
+            AutoTextWidth(tutTask, stSmall, 640f));
+        w = Mathf.Min(w, Mathf.Max(260f, uiW - 240f));
+        float x = uiW / 2 - w / 2;
+        float taskH = WrappedTextHeight(tutTask, stSmall, w - 48f);
+        float tutH = Mathf.Max(78f, 44f + taskH + 12f);
+        GlassPill(new Rect(x, 90, w, tutH),
+            new Color(.04f, .13f, .23f, .68f), CyanBorder);
+        WrappedShadowText(new Rect(x + 24, 96, w - 48, 26), tutTitle, stMid, Yellow);
+        WrappedShadowText(new Rect(x + 24, 128, w - 48, taskH), tutTask,
             stSmall, Color.white);
 
         if (tutStep == 4)
         {
             // Phần combo: 5 nút ĐÁ / TÂNG / XOÁY / CỨU / HERO
-            float cw = 680, cx = uiW / 2 - cw / 2;
-            Panel(new Rect(cx, 176, cw, 232), new Color(.04f, .13f, .23f, .92f));
-            Text(new Rect(cx, 184, cw, 28), classic ? L("COMBO 12 CHIÊU — 5 NÚT ĐÁ/TÂNG/XOÁY/CỨU/HERO", "12-SKILL COMBOS — KICK/JUGGLE/SPIN/RESCUE/HERO") : L("VUỐT CHẠM MỘT NGÓN + NÚT HERO", "ONE-FINGER SWIPES + HERO BUTTON"), stMid, Yellow);
+            string comboTitle = classic ? L("COMBO 12 CHIÊU — 5 NÚT ĐÁ/TÂNG/XOÁY/CỨU/HERO", "12-SKILL COMBOS — KICK/JUGGLE/SPIN/RESCUE/HERO") : L("VUỐT CHẠM MỘT NGÓN + NÚT HERO", "ONE-FINGER SWIPES + HERO BUTTON");
             string[] combos = classic ? new[] {
                 L("Nhấp TÂNG: tâng thấp  •  giữ TÂNG: tâng cao  •  ĐÁ: đá thường",
                   "Tap JUGGLE: low  •  hold JUGGLE: high  •  KICK: normal kick"),
@@ -146,9 +153,31 @@ public partial class Game
                   "Swipe down low ball: RESCUE, swipe up: COUNTER"),
                 L("HERO bấm nút riêng: ultimate riêng từng hero",
                   "HERO has its own button: each hero's ultimate") };
-            for (int i = 0; i < combos.Length; i++)
-                Text(new Rect(cx + 24, 220 + i * 27, cw - 48, 26), combos[i], stSmall, Color.white);
-            if (OrangeBtn(new Rect(uiW / 2 - 100, 420, 200, 50), L("VÀO TRẬN", "PLAY"), stBtn))
+            float cw = AutoTextWidth(comboTitle, stMid, 760f);
+            foreach (var ln in combos)
+                cw = Mathf.Max(cw, AutoTextWidth(ln, stSmall, 760f));
+            float cx = uiW / 2 - cw / 2;
+            float comboY = 90f + tutH + 10f;
+            float titleH = WrappedTextHeight(comboTitle, stMid, cw - 48f);
+            float linesH = 0f;
+            foreach (var ln in combos)
+                linesH += WrappedTextHeight(ln, stSmall, cw - 48f) + 5f;
+            float comboH = 18f + titleH + 10f + linesH + 10f;
+            GlassPill(new Rect(cx, comboY, cw, comboH),
+                new Color(.04f, .13f, .23f, .72f), CyanBorder);
+            WrappedShadowText(new Rect(cx + 24, comboY + 12, cw - 48, titleH),
+                comboTitle, stMid, Yellow);
+            float lineY = comboY + 18f + titleH + 10f;
+            foreach (var ln in combos)
+            {
+                float lh = WrappedTextHeight(ln, stSmall, cw - 48f);
+                WrappedShadowText(new Rect(cx + 24, lineY, cw - 48, lh),
+                    ln, stSmall, Color.white);
+                lineY += lh + 5f;
+            }
+            if (OrangeBtn(new Rect(uiW / 2 - 100,
+                    Mathf.Min(UH - 62f, comboY + comboH + 12f), 200, 50),
+                    L("VÀO TRẬN", "PLAY"), stBtn))
                 TutFinish();
             return;
         }

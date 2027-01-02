@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
-// Runtime helper cho 3 hero moi (roster v1.15.0):
-//   ci 0 = Son Ca, 1 = Ho Vang, 2 = Anh Bay, 3 = Chi Dai (model cu, khong qua day).
+// Runtime helper cho 4 hero moi (roster v1.15.5):
+//   ci 0 = Son Ca, 1 = Ho Vang, 2 = Anh Bay, 3 = Tieu Mai (thay Chi Dai).
 // Asset o Assets/Resources/HeroesNew/<Id>/ (prefab + controller + FBX + material/texture).
 //
 // Cach animation chay: controller YAML chua the tham chieu clip sub-asset trong FBX
@@ -20,11 +22,12 @@ public partial class Game
     // v1.15.3: logcat xac nhan den man hinh do component Game loi
     // serialization layout, khong phai HeroesNew. Bat lai model hero moi.
     public const bool EnableNewHeroModels = true;
-    static readonly string[] NewHeroIds = { "SonCa", "HoVang", "AnhBay" };
+    static readonly string[] NewHeroIds = { "SonCa", "HoVang", "AnhBay", "TieuMai" };
 
-    // Chieu cao trong game o scale prefab goc (Son Ca 1.0 / Ho Vang 0.78 / Anh Bay 1.18).
-    // Ho Vang co tinh cao hon hai hero kia khi dung chieu cao chuan nay.
-    static readonly float[] NewHeroBaseHeights = { 1.18f, 1.35f, 1.18f };
+    // Chieu cao trong game o scale prefab goc. Tieu Mai FBX rest cao 1.00m,
+    // root o chan; BuildHeroModel scale len 1.18 tran / 1.88 lobby nhu hero khac,
+    // AlignHeroFeet can day mesh ve goc wrapper de chan cham buc/san.
+    static readonly float[] NewHeroBaseHeights = { 1.18f, 1.35f, 1.18f, 1.00f };
 
     // Ten state trong controller = ten clip chieu; Idle/Run la state rieng
     // (clip goc trong FBX la 13_Idle/14_Run hoac 00_Idle/00_Run tuy hero).
@@ -38,7 +41,7 @@ public partial class Game
 
     static readonly Dictionary<int, Dictionary<string, AnimationClip>> newHeroClipCache =
         new Dictionary<int, Dictionary<string, AnimationClip>>();
-    static readonly Texture2D[] heroAvatarCache = new Texture2D[4];
+    static readonly Texture2D[] heroAvatarCache = new Texture2D[8];
 
     public bool IsNewHero(int ci) => EnableNewHeroModels && ci >= 0 && ci < NewHeroIds.Length;
 
@@ -112,43 +115,22 @@ public partial class Game
                 if (avatars != null && avatars.Length > 0) chosen.avatar = avatars[0];
             }
 
-            var ov = new AnimatorOverrideController(baseCtrl);
-            var overrides = new List<KeyValuePair<AnimationClip, AnimationClip>>();
-            ov.GetOverrides(overrides);
-            int mapped = 0;
-            for (int i = 0; i < overrides.Count; i++)
-            {
-                var original = overrides[i].Key;
-                if (original == null) continue;
-                string state = StateForClipName(original.name);
-                if (state != null && clips.TryGetValue(state, out var real) && real != null)
-                {
-                    overrides[i] = new KeyValuePair<AnimationClip, AnimationClip>(original, real);
-                    mapped++;
-                }
-            }
-            ov.ApplyOverrides(overrides);
-            if (mapped < NewHeroClipStates.Length)
-            {
-                Debug.LogWarning($"[HeroesNew] {id} chi map duoc {mapped}/{NewHeroClipStates.Length} clip, fallback model cu");
-                Destroy(ov);
-                Destroy(go);
-                return null;
-            }
-
-            chosen.runtimeAnimatorController = ov;
-            chosen.applyRootMotion = false; // clip in-place, gameplay tu di chuyen root
+            // v1.15.5: phat clip that truc tiep bang Playables, khong qua
+            // AnimatorOverrideController/placeholder. Anh test v1.15.4:
+            // Ho Vang lobby dung cung/bay, ultimate nhay thang khong lon
+            // -> override khong dam bao state nhan dung clip FBX.
+            chosen.runtimeAnimatorController = null;
+            chosen.avatar = null;
+            chosen.applyRootMotion = false;
             chosen.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             chosen.enabled = true;
             foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                smr.updateWhenOffscreen = true; // pose ra ngoai bounds khong mat mesh
-
-            var cleanup = go.AddComponent<HeroOverrideCleanup>();
-            cleanup.ctrl = ov;
-
+                smr.updateWhenOffscreen = true;
+            var driver = go.AddComponent<HeroAnimDriver>();
+            driver.Init(chosen, clips);
             animator = chosen;
-            animator.Play("Idle", 0, 0f);
-            animator.Update(0f); // pose Idle ngay de bounds/chan dung truoc frame dau
+            driver.Play("Idle", 0f, 1f);
+            AlignHeroFeet(go, chosen);
             return go;
         }
         catch (Exception e)
@@ -172,6 +154,8 @@ public partial class Game
         if (animator == null) return;
         string s = StateForClipName(state);
         if (s == null) return;
+        var driver = animator.GetComponentInParent<HeroAnimDriver>();
+        if (driver != null) { driver.Play(s, normalizedTime, speed); return; }
         animator.enabled = true;
         animator.applyRootMotion = false;
         animator.speed = Mathf.Max(0f, speed);
@@ -179,12 +163,33 @@ public partial class Game
         animator.Update(0f);
     }
 
-    // Avatar chan dung 512x512 (avatar_char0..3, chi 3 hero moi + Chi Dai).
+    // Can inner FBX mot lan theo bounds Idle: day mesh = y0 cua wrapper,
+    // tam XZ = 0. Wrapper la diem chan dat len buc/san, khong phu thuoc
+    // root offset tung FBX (Son/Anh lun, Ho bay o lobby v1.15.4).
+    static void AlignHeroFeet(GameObject go, Animator animator)
+    {
+        if (go == null || animator == null) return;
+        go.transform.position = Vector3.zero;
+        go.transform.rotation = Quaternion.identity;
+        bool any = false; var b = new Bounds();
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+        {
+            if (!any) { b = r.bounds; any = true; }
+            else b.Encapsulate(r.bounds);
+        }
+        if (!any || b.size.y < .1f || b.size.y > 4f) return;
+        Transform inner = animator.transform;
+        if (inner == go.transform) return;
+        Vector3 shift = new Vector3(-b.center.x, -b.min.y, -b.center.z);
+        inner.position += shift;
+    }
+
+    // Avatar chan dung 512x512 (avatar_char0..7, roster 8).
     // UI thuong dung MenuTex("avatar_char"+ci) de an ban hot-update neu co;
     // ham nay doc thang Resources khi can ngoai UI.
     public Texture2D HeroAvatarTex(int ci)
     {
-        if (ci < 0 || ci > 3) return null;
+        if (ci < 0 || ci > 7) return null;
         if (heroAvatarCache[ci] == null)
             heroAvatarCache[ci] = Resources.Load<Texture2D>("Textures/MenuV2/avatar_char" + ci);
         return heroAvatarCache[ci];
@@ -232,10 +237,38 @@ public partial class Game
 
 }
 
-// AnimatorOverrideController tao luc runtime khong tu huy theo GameObject,
-// nen gan component nay vao root model de huy cung luc Destroy(model).
-public sealed class HeroOverrideCleanup : MonoBehaviour
+// Phat AnimationClip FBX truc tiep qua PlayableGraph gan Animator.
+// Moi lan Play tao graph moi (clip ngan, tan suat thap), huy graph cu.
+public sealed class HeroAnimDriver : MonoBehaviour
 {
-    public AnimatorOverrideController ctrl;
-    void OnDestroy() { if (ctrl != null) Destroy(ctrl); }
+    Animator animator;
+    Dictionary<string, AnimationClip> clips;
+    PlayableGraph graph;
+    AnimationClipPlayable playable;
+    string current = "";
+
+    public void Init(Animator anim, Dictionary<string, AnimationClip> map)
+    {
+        animator = anim; clips = map;
+    }
+
+    public void Play(string state, float normalizedTime, float speed)
+    {
+        if (animator == null || clips == null ||
+            !clips.TryGetValue(state, out var clip) || clip == null) return;
+        if (graph.IsValid()) graph.Destroy();
+        animator.enabled = true;
+        animator.applyRootMotion = false;
+        playable = AnimationPlayableUtilities.PlayClip(animator, clip, out graph);
+        graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+        float t = Mathf.Clamp01(normalizedTime) * clip.length;
+        playable.SetTime(t);
+        playable.SetSpeed(Mathf.Max(0f, speed));
+        if (state == "Idle" || state == "Run")
+            playable.SetDuration(double.PositiveInfinity);
+        graph.Evaluate(0f);
+        current = state;
+    }
+
+    void OnDestroy() { if (graph.IsValid()) graph.Destroy(); }
 }

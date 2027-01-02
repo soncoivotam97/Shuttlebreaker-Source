@@ -6,8 +6,8 @@ public partial class Game
     bool profileEdit;
     string editName = "";
     int editAvatar = -1;
-    // -1 = ảnh Google (hoặc nhân vật đang chọn), 0..3 = chân dung nhân vật
-    int AvatarPick => Mathf.Clamp(PlayerPrefs.GetInt("avatarPick", -1), -1, 3);
+    // -1 = ảnh Google (hoặc nhân vật đang chọn), 0..7 = chân dung nhân vật
+    int AvatarPick => Mathf.Clamp(PlayerPrefs.GetInt("avatarPick", -1), -1, 7);
     // chuỗi gửi cho người khác trong phòng
     string MyAvatarUrl => AvatarPick >= 0 ? "char:" + AvatarPick : googleAvatarUrl;
     Texture2D MyAvatarTex => AvatarPick >= 0 ? MenuTex("avatar_char" + AvatarPick) : googleAvatarTex;
@@ -22,10 +22,10 @@ public partial class Game
     void DrawProfileEdit(float px, float pw)
     {
         ShadowText(new Rect(px, 100, pw, 36), L("ĐỔI TÊN & AVATAR", "NAME & AVATAR"), stMid, Color.white);
-        // ô đầu là mặc định, 4 ô sau là nhân vật
-        const float s = 76, gap = 14;
-        float x = uiW / 2 - (5 * s + 4 * gap) / 2;
-        for (int i = -1; i < 4; i++, x += s + gap)
+        // ô đầu là mặc định, 8 ô sau là nhân vật
+        const float s = 64, gap = 10;
+        float x = uiW / 2 - (9 * s + 8 * gap) / 2;
+        for (int i = -1; i < 8; i++, x += s + gap)
         {
             var r = new Rect(x, 154, s, s);
             if (editAvatar == i) Circle(new Rect(r.x - 5, r.y - 5, s + 10, s + 10), GoldSoft);
@@ -48,7 +48,7 @@ public partial class Game
     void SaveProfileEdit()
     {
         string n = editName.Trim();
-        if (n == "") { Toast(L("Tên không được để trống", "Name can't be empty")); return; }
+        if (n == "") { Toast(LS("Tên không được để trống", "Name can't be empty")); return; }
         if (n != playerName)
         {
             playerName = n;

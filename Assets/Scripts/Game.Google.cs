@@ -49,7 +49,7 @@ public partial class Game
     {
         if (GOOGLE_CLIENT_ID.Contains("PLACEHOLDER"))
         {
-            Toast(L("Đăng nhập Google chưa cấu hình Client ID — vẫn chơi khách được",
+            Toast(LS("Đăng nhập Google chưa cấu hình Client ID — vẫn chơi khách được",
                     "Google sign-in not configured yet"));
             return;
         }
@@ -66,7 +66,7 @@ public partial class Game
             "&response_type=code&scope=" + Uri.EscapeDataString("openid email profile") +
             "&code_challenge=" + challenge + "&code_challenge_method=S256" +
             "&state=" + googleState + "&prompt=select_account";
-        Toast(L("Đang mở Google để đăng nhập...", "Opening Google sign-in..."));
+        Toast(LS("Đang mở Google để đăng nhập...", "Opening Google sign-in..."));
         PlayerPrefs.SetString("gVerifier", googleVerifier);
         PlayerPrefs.SetString("gState", googleState);
         PlayerPrefs.Save();
@@ -90,13 +90,13 @@ public partial class Game
             }
         if (!string.IsNullOrEmpty(err) || string.IsNullOrEmpty(code))
         {
-            Toast(L("Đăng nhập Google bị huỷ hoặc lỗi: " + (err == "" ? "không có mã" : err),
-                    "Google sign-in cancelled or failed"));
+            Debug.Log("Google sign-in error: " + (err == "" ? "no code" : err));
+            Toast(LS("Đăng nhập Google bị huỷ hoặc lỗi", "Google sign-in cancelled or failed"));
             return;
         }
         if (googleState != "" && state != googleState)
         {
-            Toast(L("Đăng nhập Google lỗi: state không khớp", "Google sign-in state mismatch"));
+            Toast(LS("Đăng nhập Google lỗi: state không khớp", "Google sign-in state mismatch"));
             return;
         }
         StartCoroutine(ExchangeGoogleCode(code));
@@ -115,14 +115,14 @@ public partial class Game
             yield return req.SendWebRequest();
             if (req.result != UnityWebRequest.Result.Success)
             {
-                Toast(L("Đăng nhập Google thất bại: " + req.error,
-                        "Google sign-in failed: " + req.error));
+                Debug.Log("Google token error: " + req.error);
+                Toast(LS("Đăng nhập Google thất bại", "Google sign-in failed"));
                 yield break;
             }
             var tok = JsonUtility.FromJson<GoogleToken>(req.downloadHandler.text);
             if (tok == null || string.IsNullOrEmpty(tok.access_token))
             {
-                Toast(L("Đăng nhập Google thất bại: không nhận được token",
+                Toast(LS("Đăng nhập Google thất bại: không nhận được token",
                         "Google sign-in failed: no token"));
                 yield break;
             }
@@ -140,13 +140,13 @@ public partial class Game
                 if (fb.result != UnityWebRequest.Result.Success)
                 {
                     Debug.Log("Firebase: " + fb.downloadHandler.text);
-                    Toast(L("Đăng nhập Firebase thất bại: " + fb.error, "Firebase sign-in failed: " + fb.error));
+                    Debug.Log("Firebase sign-in error: " + fb.error); Toast(LS("Đăng nhập Firebase thất bại", "Firebase sign-in failed"));
                     yield break;
                 }
                 var login = JsonUtility.FromJson<FirebaseLogin>(fb.downloadHandler.text);
                 if (login == null || string.IsNullOrEmpty(login.localId))
                 {
-                    Toast(L("Đăng nhập Firebase thất bại", "Firebase sign-in failed"));
+                    Toast(LS("Đăng nhập Firebase thất bại", "Firebase sign-in failed"));
                     yield break;
                 }
                 firebaseUid = login.localId;
@@ -160,14 +160,14 @@ public partial class Game
                 yield return u.SendWebRequest();
                 if (u.result != UnityWebRequest.Result.Success)
                 {
-                    Toast(L("Lấy thông tin Google thất bại: " + u.error,
-                            "Google profile fetch failed"));
+                    Debug.Log("Google profile error: " + u.error);
+                    Toast(LS("Lấy thông tin Google thất bại", "Google profile fetch failed"));
                     yield break;
                 }
                 var user = JsonUtility.FromJson<GoogleUser>(u.downloadHandler.text);
                 if (user == null || string.IsNullOrEmpty(user.email))
                 {
-                    Toast(L("Đăng nhập Google thất bại: thiếu email",
+                    Toast(LS("Đăng nhập Google thất bại: thiếu email",
                             "Google sign-in failed: no email"));
                     yield break;
                 }
@@ -180,7 +180,7 @@ public partial class Game
                 PlayerPrefs.SetString("googleAvatar", googleAvatarUrl);
                 PlayerPrefs.SetString("name", playerName);
                 PlayerPrefs.Save();
-                Toast(L("Đăng nhập Google thành công: ", "Signed in: ") + googleName);
+                Toast(LS1("Đăng nhập Google thành công: {0}", "Signed in: {0}", googleName));
                 if (!string.IsNullOrEmpty(googleAvatarUrl)) StartCoroutine(LoadGoogleAvatar());
             }
         }
@@ -205,12 +205,12 @@ public partial class Game
         googleAvatarTex = null;
         firebaseUid = ""; PlayerPrefs.DeleteKey("firebaseUid"); PlayerPrefs.DeleteKey("fbRefresh");
         fbTokenUntil = 0; friends.Clear(); requests.Clear(); invites.Clear();
-        playerName = PlayerPrefs.GetString("customName", L("Khách", "Guest"));
+        playerName = PlayerPrefs.GetString("customName", "Khách"); // hiển thị qua DisplayPlayerName
         PlayerPrefs.DeleteKey("googleName");
         PlayerPrefs.DeleteKey("googleEmail");
         PlayerPrefs.DeleteKey("googleAvatar");
         PlayerPrefs.SetString("name", playerName);
         PlayerPrefs.Save();
-        Toast(L("Đã đăng xuất Google — tiến trình vẫn giữ", "Signed out, progress kept"));
+        Toast(LS("Đã đăng xuất Google — tiến trình vẫn giữ", "Signed out, progress kept"));
     }
 }

@@ -16,8 +16,8 @@ public static class HotStore
 {
     // Khớp ProjectSettings.asset (bundleVersion/AndroidBundleVersionCode);
     // BuildScript không ghi đè version nên hai nơi này phải tự khớp.
-    public const int AppVersionCode = 73;
-    public const string AppVersionName = "1.15.4";
+    public const int AppVersionCode = 74;
+    public const string AppVersionName = "1.15.5";
     public const string ManifestUrl =
         "https://raw.githubusercontent.com/soncoivotam97/Shuttlebreaker/main/unity-hot.json";
     // Hot v4 (và cũ hơn) làm trắng nhân vật/đen map trên POCO: backdrop alpha
@@ -172,16 +172,17 @@ public static class HotStore
         }
         return null;
     }
-    // Texture roster gốc 0..3 (avatar + nút HERO ultimate) luôn lấy
-    // trong APK: bundle hot cũ còn avatar/skill của hero cũ không
-    // được đè lên Sơn Ca/Hổ Vàng/Anh Bảy/Chị Đại.
-    // Hero dữ liệu 4+ (avatar_char4..., skill_ulti theo heroType
-    // dùng chung bộ 0..3) — avatar 4+ vẫn override bằng hot được.
+    // Texture roster gốc 0..7 (avatar) + nút HERO ultimate 0..3 luôn
+    // lấy trong APK: bundle hot cũ không được đè avatar roster 8.
+    // Hero dữ liệu 8+ vẫn override avatar bằng hot được.
     static bool IsRosterTexture(string resPath)
     {
+        for (int i = 0; i < 8; i++)
+            if (resPath == "Textures/MenuV2/avatar_char" + i) return true;
         for (int i = 0; i < 4; i++)
-            if (resPath == "Textures/MenuV2/avatar_char" + i ||
-                resPath == "Textures/MenuV2/skill_ulti_" + i) return true;
+            if (resPath == "Textures/MenuV2/skill_ulti_" + i) return true;
+        for (int i = 0; i < 8; i++)
+            if (resPath == "Textures/MenuV2/cardart_char" + i) return true;
         return false;
     }
     // Texture override: "Textures/char0-0" -> hot/current/Textures/char0-0.(png|jpg)
@@ -432,8 +433,8 @@ public partial class Game
         if (cfg == null)
         {
             hotStatus = HotStore.RolledBackBlocked
-                ? "Đã gỡ gói dữ liệu lỗi v4 — dùng dữ liệu gốc trong APK"
-                : "Dữ liệu gốc trong APK";
+                ? LS("Đã gỡ gói dữ liệu lỗi v4 — dùng dữ liệu gốc trong APK", "Removed faulty data v4 — using bundled data")
+                : LS("Dữ liệu gốc trong APK", "Bundled data");
             selChar = Mathf.Clamp(selChar, 0, Chars.Length - 1);
             return;
         }
@@ -456,19 +457,17 @@ public partial class Game
         if (cfg.chars != null)
         {
             var roster = new System.Collections.Generic.List<CharDef>(Chars);
-            for (int i = 0; i < Mathf.Min(cfg.chars.Length, 8); i++)
+            for (int i = 0; i < Mathf.Min(cfg.chars.Length, 12); i++)
             {
-                var c = cfg.chars[i]; if (c == null) { if (i >= 4) break; else continue; }
-                // Roster gốc 0..3 (Sơn Ca/Hổ Vàng/Anh Bảy/Chị Đại) cố
-                // định trong APK v1.15.0: config hot cũ mang tên/class/
-                // num/passive/hero/stats/heroType của hero cũ không
-                // được ghi đè làm quay lại roster cũ. Chỉ nhân vật
-                // dữ liệu thêm 4..7 mới áp config như trước.
-                if (i < 4) continue;
+                var c = cfg.chars[i]; if (c == null) { if (i >= BuiltinChars.Length) break; else continue; }
+                // Roster gốc 0..7 cố định trong APK v1.15.5: config hot
+                // cũ không được ghi đè tên/class/stats/heroType roster 8.
+                // Chỉ nhân vật dữ liệu thêm 8.. mới áp config như trước.
+                if (i < BuiltinChars.Length) continue;
                 CharDef def;
                 {
                     // Nhân vật MỚI chỉ bằng dữ liệu: cần đủ model + weights
-                    // char4..char7 trong bundle (texture charN-0 nên có).
+                    // char8.. trong bundle (texture charN-0 nên có).
                     // Thiếu file -> dừng ở slot này, giữ roster hiện có.
                     if (!HotStore.HasHotFile("Models/char" + i + ".bytes") ||
                         !HotStore.HasHotFile("Weights/char" + i + ".bytes")) break;
@@ -515,8 +514,8 @@ public partial class Game
                 if (m.windBase >= 0 && i < HotStore.WindBase.Length)
                     HotStore.WindBase[i] = Mathf.Clamp(m.windBase, 0f, 2f);
             }
-        hotStatus = "Dữ liệu v" + HotStore.InstalledVersion +
-                    (string.IsNullOrEmpty(HotStore.InstalledNotes) ? "" : " · " + HotStore.InstalledNotes);
+        // Không hiện InstalledNotes (ghi chú tùy ý chưa dịch) trong UI.
+        hotStatus = LS1("Dữ liệu v{0}", "Data v{0}", HotStore.InstalledVersion.ToString());
         Debug.Log("HOT config applied v" + HotStore.InstalledVersion + " chars=" + Chars.Length);
     }
     // Sau khi bundle mới áp dụng: nạp lại model/texture/map ngay, không cài APK.
@@ -534,14 +533,14 @@ public partial class Game
         BuildReferee();
         BuildShowcase();
         if (screen == Scr.Match || screen == Scr.VS || screen == Scr.Win)
-            Toast("Dữ liệu mới áp dụng từ trận sau");
+            Toast(LS("Dữ liệu mới áp dụng từ trận sau", "New data applies from next match"));
     }
 
     public void CheckHotUpdate(bool manual)
     {
         if (hotChecking) return;
         hotChecking = true;
-        if (manual) Toast("Đang kiểm tra dữ liệu mới...");
+        if (manual) Toast(LS("Đang kiểm tra dữ liệu mới...", "Checking for new data..."));
         StartCoroutine(HotUpdateCo(manual));
     }
     IEnumerator HotUpdateCo(bool manual)
@@ -554,7 +553,7 @@ public partial class Game
             if (req.result != UnityWebRequest.Result.Success)
             {
                 hotChecking = false;
-                if (manual) Toast("Không nối được GitHub — thử lại sau");
+                if (manual) Toast(LS("Không nối được GitHub — thử lại sau", "Cannot reach GitHub — try again later"));
                 yield break;
             }
             HotStore.Manifest man = null;
@@ -563,62 +562,62 @@ public partial class Game
             if (man == null || man.contentVersion <= 0 || string.IsNullOrEmpty(man.bundleUrl))
             {
                 hotChecking = false;
-                if (manual) Toast("Chưa có gói dữ liệu mới");
+                if (manual) Toast(LS("Chưa có gói dữ liệu mới", "No new data package"));
                 yield break;
             }
             if (man.contentVersion <= HotStore.BlockedContentVersion)
             {
                 hotChecking = false;
-                hotStatus = "Gói dữ liệu v" + man.contentVersion +
-                            " lỗi texture đã bị chặn — dùng dữ liệu gốc trong APK";
+                hotStatus = LS1("Gói dữ liệu v{0} lỗi texture đã bị chặn — dùng dữ liệu gốc trong APK",
+                    "Data v{0} blocked for texture errors — using bundled data", man.contentVersion.ToString());
                 if (manual) Toast(hotStatus);
                 yield break;
             }
             if (man.minAppVersionCode > HotStore.AppVersionCode)
             {
                 hotChecking = false;
-                Toast("Dữ liệu mới cần APK mới hơn — vào Cài đặt kiểm tra APK");
+                Toast(LS("Dữ liệu mới cần APK mới hơn — vào Cài đặt kiểm tra APK", "New data needs a newer APK — check APK in Settings"));
                 yield break;
             }
             if (man.contentVersion <= HotStore.InstalledVersion)
             {
                 hotChecking = false;
-                if (manual) Toast("Dữ liệu đã mới nhất (v" + HotStore.InstalledVersion + ")");
+                if (manual) Toast(LS1("Dữ liệu đã mới nhất (v{0})", "Data is up to date (v{0})", HotStore.InstalledVersion.ToString()));
                 yield break;
             }
-            Toast("Có dữ liệu v" + man.contentVersion + " — đang tải, không cần cài APK...");
+            Toast(LS1("Có dữ liệu v{0} — đang tải, không cần cài APK...", "Data v{0} available — downloading, no APK needed...", man.contentVersion.ToString()));
             using (var dl = UnityWebRequest.Get(man.bundleUrl))
             {
                 dl.timeout = 300;
                 var op = dl.SendWebRequest();
                 while (!op.isDone)
                 {
-                    hotStatus = "Đang tải dữ liệu v" + man.contentVersion + " · " +
-                                Mathf.RoundToInt(dl.downloadProgress * 100) + "%";
+                    hotStatus = LS1("Đang tải dữ liệu v{0}", "Downloading data v{0}",
+                        man.contentVersion + " · " + Mathf.RoundToInt(dl.downloadProgress * 100) + "%");
                     yield return null;
                 }
                 if (dl.result != UnityWebRequest.Result.Success)
                 {
-                    hotChecking = false; hotStatus = "Tải dữ liệu thất bại — thử lại sau";
+                    hotChecking = false; hotStatus = LS("Tải dữ liệu thất bại — thử lại sau", "Data download failed — try again later");
                     Toast(hotStatus); yield break;
                 }
                 byte[] zip = dl.downloadHandler.data;
                 if (!string.IsNullOrEmpty(man.sha256) &&
                     !string.Equals(HotStore.Sha256Hex(zip), man.sha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    hotChecking = false; hotStatus = "Gói dữ liệu sai SHA-256 — đã hủy";
+                    hotChecking = false; hotStatus = LS("Gói dữ liệu sai SHA-256 — đã hủy", "Data package SHA-256 mismatch — cancelled");
                     Toast(hotStatus); yield break;
                 }
-                hotStatus = "Đang áp dụng dữ liệu v" + man.contentVersion + "...";
+                hotStatus = LS1("Đang áp dụng dữ liệu v{0}...", "Applying data v{0}...", man.contentVersion.ToString());
                 yield return null;
                 if (!HotStore.ExtractBundle(zip, out string err))
                 {
                     HotStore.DiscardStaging(); hotChecking = false;
-                    hotStatus = "Gói dữ liệu lỗi: " + err; Toast(hotStatus); yield break;
+                    Debug.Log("Hot bundle error: " + err); hotStatus = LS("Gói dữ liệu lỗi", "Data package error"); Toast(hotStatus); yield break;
                 }
                 if (!HotStore.CommitStaging(man.contentVersion, out err))
                 {
-                    hotChecking = false; hotStatus = "Áp dụng dữ liệu lỗi: " + err;
+                    Debug.Log("Hot apply error: " + err); hotChecking = false; hotStatus = LS("Áp dụng dữ liệu lỗi", "Failed to apply data");
                     Toast(hotStatus); yield break;
                 }
             }
@@ -626,7 +625,7 @@ public partial class Game
             RefreshAfterHotApply();
             HotStore.MarkBootOk(); // áp dụng xong trong phiên này coi như boot tốt
             hotChecking = false;
-            Toast("Đã cập nhật dữ liệu v" + HotStore.InstalledVersion + " — không cần cài APK!");
+            Toast(LS1("Đã cập nhật dữ liệu v{0} — không cần cài APK!", "Data updated to v{0} — no APK needed!", HotStore.InstalledVersion.ToString()));
         }
     }
 }

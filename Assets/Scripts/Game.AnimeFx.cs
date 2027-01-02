@@ -24,6 +24,14 @@ public partial class Game
                     main = new Color(1f, .72f, .08f); accent = new Color(1f, .38f, .05f); return;
                 case 2: // Anh Bảy — Sao Vàng Cắm Sàn: đỏ + vàng sao
                     main = new Color(1f, .16f, .04f); accent = new Color(1f, .80f, .10f); return;
+                case 3: // Tiểu Mai — Mai Rơi Cắm Sàn: hồng mai + vàng mai
+                    main = new Color(1f, .45f, .60f); accent = new Color(1f, .80f, .20f); return;
+                case 4: // Bé Tia Chớp — Gió Lốc: cyan điện + trắng
+                    main = new Color(.10f, .80f, 1f); accent = Color.white; return;
+                case 5: // Bé Mít — Móc Lửa: hồng + cam vàng
+                    main = new Color(1f, .40f, .65f); accent = new Color(1f, .75f, .15f); return;
+                case 6: // Cậu Út — Cháy Lưới: đỏ lửa + vàng
+                    main = new Color(1f, .22f, .05f); accent = new Color(1f, .85f, .20f); return;
                 default: // Chị Đại — Cứu Thần Tốc: ngọc + xanh lá sáng
                     main = new Color(.10f, .95f, .72f); accent = new Color(.55f, 1f, .45f); return;
             }
@@ -64,8 +72,11 @@ public partial class Game
     string FlightFxTexName()
     {
         if (flightFxHero >= 0)
-            return flightFxHero == 0 ? "fx_ulti_tia_chop" : flightFxHero == 1 ? "fx_ulti_be_mit"
-                 : flightFxHero == 2 ? "fx_ulti_cau_ut" : "fx_ulti_chi_dai";
+        {
+            int h = flightFxHero % 4; // texture ultimate theo nhóm heroType
+            return h == 0 ? "fx_ulti_tia_chop" : h == 1 ? "fx_ulti_be_mit"
+                 : h == 2 ? "fx_ulti_cau_ut" : "fx_ulti_chi_dai";
+        }
         switch (flightFxKind)
         {
             case "juggle": case "servejuggle": return "fx_juggle";
@@ -99,20 +110,20 @@ public partial class Game
     // Gọi đúng lúc chân chạm cầu (FireKick / chắn lưới). hero >= 0 là ultimate.
     void StartFlightFx(Player p, Vector3 pos, float power, string kind, bool perfect, int hero = -1)
     {
-        // Cứu cầu: đỡ/phản công ngay sau dash cứu hoặc trong vòng cứu của Chị Đại.
+        // Cứu cầu: đỡ/phản công ngay sau dash cứu hoặc trong vòng cứu.
         if (p == me && (kind == "receive" || kind == "chest" || kind == "kick") &&
             (rescuePrimeT > 0f || rescueRingT > 0f) && hero < 0 && heroBuffT <= 0f)
             kind = "rescue";
         // Ultimate của người chơi: mọi cú chạm trong thời gian buff mang màu hero.
-        if (hero < 0 && p == me && heroBuffT > 0f) hero = HeroTypeOf(selChar);
-        // Chiêu PERFECT của đúng hero (kể cả khách online) là ultimate của họ:
-        // Sơn Ca cúp, Hổ Vàng móc, Anh Bảy đập, Chị Đại phản công.
+        if (hero < 0 && p == me && heroBuffT > 0f) hero = selChar;
+        // Chiêu PERFECT của đúng hero (kể cả khách online) là ultimate của họ.
         if (hero < 0 && p != null && perfect &&
-            ((kind == "cup" && HeroTypeOf(p.charIdx) == 0) ||
-             (kind == "fire" && HeroTypeOf(p.charIdx) == 1) ||
-             (kind == "slam" && HeroTypeOf(p.charIdx) == 2) ||
-             (kind == "counter" && HeroTypeOf(p.charIdx) == 3)))
-            hero = HeroTypeOf(p.charIdx);
+            ((kind == "cup" && p.charIdx == 0) ||
+             (kind == "fire" && (p.charIdx == 1 || p.charIdx == 5)) ||
+             (kind == "slam" && (p.charIdx == 2 || p.charIdx == 3 || p.charIdx == 6)) ||
+             (kind == "spin" && p.charIdx == 4) ||
+             (kind == "counter" && p.charIdx == 7)))
+            hero = p.charIdx;
         flightFxSerial++;
         // Nhớ chiêu kết thúc của đội mình để xét highlight đúng chiêu.
         if (p != null && p.team == 0)
@@ -184,8 +195,8 @@ public partial class Game
         if (hero >= 0 && !replayCastDone)
         {
             replayCastDone = true;
-            SpawnFx(hero == 0 ? "cast_ulti_tia_chop" : hero == 1 ? "cast_ulti_be_mit" :
-                    hero == 2 ? "cast_ulti_cau_ut" : "cast_ulti_chi_dai",
+            SpawnFx(hero % 4 == 0 ? "cast_ulti_tia_chop" : hero % 4 == 1 ? "cast_ulti_be_mit" :
+                    hero % 4 == 2 ? "cast_ulti_cau_ut" : "cast_ulti_chi_dai",
                 new Vector3(pos.x, .09f, pos.z), 3.2f, 1.1f, true);
         }
     }
@@ -308,26 +319,26 @@ public partial class Game
             float size, life;
             Color c = (flightFxEmit % 3f < 1f) ? acc : col;
 
-            if (flightFxHero == 0 || flightFxKind == "cup")
+            if (flightFxHero % 4 == 0 || flightFxKind == "cup")
             {   // Cúp Gió/cúp cầu: tia cyan giật ngang như gió cắt cong
                 float zig = Mathf.Sin(ph * 3.1f) > 0 ? 1f : -1f;
                 off = side * zig * Random.Range(.10f, .24f) + up2 * Random.Range(-.08f, .08f);
                 vel = -fwd * 2.4f + side * zig * 1.5f;
                 size = Random.Range(.07f, .15f); life = .26f;
             }
-            else if (flightFxHero == 1 || flightFxKind == "fire" || flightFxKind == "sweep")
+            else if (flightFxHero % 4 == 1 || flightFxKind == "fire" || flightFxKind == "sweep")
             {   // Móc/quét: lửa vàng cam bốc lên sau cầu
                 off = -fwd * Random.Range(.04f, .16f) + Random.insideUnitSphere * .07f;
                 vel = -fwd * 1.1f + Vector3.up * Random.Range(.7f, 1.6f) + Random.insideUnitSphere * .35f;
                 size = Random.Range(.11f, .23f); life = .34f;
             }
-            else if (flightFxHero == 2 || flightFxKind == "slam")
+            else if (flightFxHero % 4 == 2 || flightFxKind == "slam")
             {   // Đập sàn/Sao Vàng: than đỏ vàng rơi xuống
                 off = -fwd * Random.Range(.02f, .14f) + Random.insideUnitSphere * .09f;
                 vel = -fwd * 1.5f + Vector3.down * Random.Range(.8f, 2.0f) + Random.insideUnitSphere * .45f;
                 size = Random.Range(.10f, .24f); life = .38f;
             }
-            else if (flightFxHero == 3 || flightFxKind == "rescue" || flightFxKind == "block" ||
+            else if (flightFxHero % 4 == 3 || flightFxKind == "rescue" || flightFxKind == "block" ||
                      flightFxKind == "counter")
             {   // Cứu cầu: vòng ngọc xoay quanh cầu
                 off = (side * Mathf.Cos(ph) + up2 * Mathf.Sin(ph)) * .24f;

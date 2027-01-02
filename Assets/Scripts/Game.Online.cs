@@ -146,7 +146,7 @@ public partial class Game
     public void NetJoinRoom()
     {
         string c = netJoinCode.Trim().ToUpperInvariant();
-        if (c.Length != 6) { netStatus = "Nhập mã phòng 6 ký tự"; return; }
+        if (c.Length != 6) { netStatus = LS("Nhập mã phòng 6 ký tự", "Enter a 6-character room code"); return; }
         netHost = false; netStarted = false; mySeat = -1; netCode = c; seats.Clear(); kickConfirmId = ""; rosterWarned = false;
         hostSeen = Time.unscaledTime; hostPingMs = -1; netAlert = ""; netWasConnected = false; hostPref = 0; hostRpc = false; netPending.Clear(); lastSnapSeq = -1;
         Net.Connect(netCode);
@@ -210,17 +210,17 @@ public partial class Game
         // theo dõi mất/nối lại mạng của chính mình để báo rõ, không im lặng
         if (Net.Connected && !netWasConnected)
         {
-            if (netAlert != "") Toast("Đã kết nối lại");
+            if (netAlert != "") Toast(LS("Đã kết nối lại", "Reconnected"));
             netAlert = "";
         }
         else if (!Net.Connected && netWasConnected)
         {
-            netAlert = "Đã mất kết nối — đang thử kết nối lại...";
-            Toast("Đã mất kết nối");
+            netAlert = LS("Đã mất kết nối — đang thử kết nối lại...", "Disconnected — reconnecting...");
+            Toast(LS("Đã mất kết nối", "Disconnected"));
         }
         netWasConnected = Net.Connected;
         if (!Net.Connected && Net.Status != "connecting")
-            netAlert = "Đã mất kết nối — đang thử kết nối lại...";
+            netAlert = LS("Đã mất kết nối — đang thử kết nối lại...", "Disconnected — reconnecting...");
         netHelloT -= Time.unscaledDeltaTime;
         if (netHelloT <= 0f)
         {
@@ -242,11 +242,11 @@ public partial class Game
         }
         if (!netStarted)
         {
-            netStatus = Net.Connected ? netStatus : "Đang nối máy chủ... (" + Net.Status + ")";
+            netStatus = Net.Connected ? netStatus : LS1("Đang nối máy chủ... ({0})", "Connecting to server... ({0})", NetStatusTextAt(0), NetStatusTextAt(1), NetStatusTextAt(2), NetStatusTextAt(3));
             // khách trong sảnh: nối được máy chủ mà mãi không thấy chủ phòng thì báo rõ
             if (!netHost && Net.Connected && now - hostSeen > 8f)
-                netAlert = "Không thấy chủ phòng — mã phòng có thể sai hoặc chủ phòng đã thoát";
-            else if (!netHost && Net.Connected && netAlert.StartsWith("Không thấy")) netAlert = "";
+                netAlert = LS("Không thấy chủ phòng — mã phòng có thể sai hoặc chủ phòng đã thoát", "Host not found — wrong code or host left");
+            else if (!netHost && Net.Connected && netAlert.Contains("Không thấy")) netAlert = "";
             return;
         }
         if (screen != Scr.Match && screen != Scr.VS) { hostSeen = now; foreach (var s in seats) s.seen = s.active = now; return; }
@@ -264,18 +264,18 @@ public partial class Game
                 bool idle = now - seats[i].active > IdleLimit || (i > 0 && now - seats[i].seen > 6f);
                 if (idle == players[i].isAI) continue;
                 players[i].isAI = idle; players[i].aiHasPlan = false; players[i].aiDecided = false;
-                Toast(Chars[players[i].charIdx].name + (idle ? " treo máy — bot đánh thay" : " đã quay lại"));
+                Toast(idle ? LS1("{0} treo máy — máy đánh thay", "{0} idle — bot takes over", HeroNameAt(players[i].charIdx, 0), HeroNameAt(players[i].charIdx, 1), HeroNameAt(players[i].charIdx, 2), HeroNameAt(players[i].charIdx, 3)) : LS1("{0} đã quay lại", "{0} is back", HeroNameAt(players[i].charIdx, 0), HeroNameAt(players[i].charIdx, 1), HeroNameAt(players[i].charIdx, 2), HeroNameAt(players[i].charIdx, 3)));
             }
             // bot thay người giao cầu (đội bạn: đội kia đã có sẵn trong UpdateMatch)
             var server = Server(serveTeam);
             if (serveTeam == 0 && phase == "serve" && server != null && server.isAI && phaseT > 1.6f && pendPlayer == null)
                 DoKick(server, OpenTarget(server, .55f), .55f, "serve");
         }
-        else if (now - hostSeen > 30f) { Toast("Chủ phòng đã rời trận hoặc mất kết nối quá lâu"); LeaveOnline(); screen = Scr.Menu; return; }
+        else if (now - hostSeen > 30f) { Toast(LS("Chủ phòng đã rời trận hoặc mất kết nối quá lâu", "Host left or disconnected too long")); LeaveOnline(); screen = Scr.Menu; return; }
         else if (Net.Connected && now - hostSeen > 4f)
             // mạng của mình vẫn tốt mà không có dữ liệu chủ phòng: nhiều khả năng chủ phòng đã thoát/rớt mạng
-            netAlert = "Mất tín hiệu chủ phòng " + (int)(now - hostSeen) + "s — chủ phòng có thể đã rời trận, đang chờ... (tự thoát sau " + Mathf.Max(0, 30 - (int)(now - hostSeen)) + "s)";
-        else if (Net.Connected && netAlert.StartsWith("Mất tín hiệu")) netAlert = "";
+            netAlert = LS1("Mất tín hiệu chủ phòng {0} — chủ phòng có thể đã rời trận, đang chờ...", "Lost host signal {0} — host may have left, waiting...", (int)(now - hostSeen) + "s · " + Mathf.Max(0, 30 - (int)(now - hostSeen)) + "s");
+        else if (Net.Connected && netAlert.Contains("Mất tín hiệu")) netAlert = "";
 
         if (me == null) return;
         if (!netHost)
@@ -404,8 +404,8 @@ public partial class Game
             if (k >= 0) seats[k].seen = now;
             if (a[0] == "H" && a.Length > 2)
             {
-                if (!rosterWarned && (a.Length <= 9 || a[9] != "r115"))
-                { rosterWarned = true; Toast("Khách khác phiên bản hero — nên cập nhật cùng bản v1.15"); }
+                if (!rosterWarned && (a.Length <= 9 || a[9] != "r1158"))
+                { rosterWarned = true; Toast(LS("Khách khác phiên bản hero — nên cập nhật cùng bản v1.15.5", "Guest has a different hero version — update to v1.15.5")); }
                 if (kickedIds.Contains(a[1])) { if (!netStarted) Net.Send("K|" + a[1] + "|" + netId); return; }
                 int ch = Mathf.Clamp(int.Parse(a[2]), 0, Chars.Length - 1);
                 string nm = a.Length > 3 ? System.Uri.UnescapeDataString(a[3]) : "", pic = a.Length > 4 ? System.Uri.UnescapeDataString(a[4]) : "";
@@ -419,8 +419,11 @@ public partial class Game
                     int at = SeatHuman(joined);
                     if (at >= 0)
                     {
-                        Toast((string.IsNullOrEmpty(nm) ? L("Người chơi", "Player") : nm) +
-                              L(" đã vào phòng — trận online!", " joined — online match!"));
+                        Toast(LS1("{0} đã vào phòng — trận online!", "{0} joined — online match!",
+                            string.IsNullOrEmpty(nm) ? "Người chơi" : DisplayPlayerName(nm),
+                            string.IsNullOrEmpty(nm) ? "Player" : DisplayPlayerName(nm),
+                            string.IsNullOrEmpty(nm) ? "玩家" : DisplayPlayerName(nm),
+                            string.IsNullOrEmpty(nm) ? "プレイヤー" : DisplayPlayerName(nm)));
                         netHelloT = 0f;
                     }
                 }
@@ -504,15 +507,15 @@ public partial class Game
             seats.Count > 0 && seats[0].id == a[2] && !netStarted)
         {
             if (PlayerPrefs.GetString("lastRoom", "") == netCode) PlayerPrefs.DeleteKey("lastRoom");
-            Toast(L("Bạn đã bị chủ phòng mời ra khỏi phòng", "You were removed from the room by the host"));
+            Toast(LS("Bạn đã bị chủ phòng mời ra khỏi phòng", "You were removed from the room by the host"));
             LeaveOnline(false); screen = Scr.Menu;
             return;
         }
         if (a[0] == "L" && a.Length > 5)
         {
             hostSeen = now;
-            if (!rosterWarned && (a.Length <= 13 || a[13] != "r115"))
-            { rosterWarned = true; Toast("Chủ phòng khác phiên bản hero — nên cập nhật cùng bản v1.15"); }
+            if (!rosterWarned && (a.Length <= 13 || a[13] != "r1158"))
+            { rosterWarned = true; Toast(LS("Chủ phòng khác phiên bản hero — nên cập nhật cùng bản v1.15.5", "Host has a different hero version — update to v1.15.5")); }
             if (a.Length > 11 && a[11] == "1" && int.TryParse(a[10], out int hp) && hp > 0) { hostPref = hp; hostRpc = true; }
             if (a.Length > 12)
                 foreach (var item in a[12].Split(';'))
@@ -545,7 +548,7 @@ public partial class Game
                     name = f.Length > 3 ? System.Uri.UnescapeDataString(f[3]) : "", av = f.Length > 4 ? System.Uri.UnescapeDataString(f[4]) : "" });
             }
             mySeat = seats.FindIndex(s => s.id == netId);
-            netStatus = mySeat >= 0 ? "Đã vào sảnh — chờ chủ phòng bắt đầu" : "Phòng đầy hoặc đang vào...";
+            netStatus = mySeat >= 0 ? LS("Đã vào sảnh — chờ chủ phòng bắt đầu", "In lobby — waiting for host") : LS("Phòng đầy hoặc đang vào...", "Room full or joining...");
             if (a[1] == "1" && mySeat > 0 && !waitHostLobby)
             {
                 netStarted = true; StartMatch();
@@ -586,7 +589,7 @@ public partial class Game
                 int team = newMe > scoreMe ? 0 : 1;
                 scoreMe = newMe; scoreAi = newAi;
                 if (team == 0) scoreMe--; else scoreAi--;
-                AwardPoint(team, team == 0 ? "ĂN ĐIỂM!" : "MẤT ĐIỂM");
+                AwardPoint(team, team == 0 ? LS("ĂN ĐIỂM!", "POINT!") : LS("MẤT ĐIỂM", "POINT LOST"));
             }
             else { scoreMe = newMe; scoreAi = newAi; }
             if (phase != "point" && phase != "over") phase = a[9];
@@ -809,7 +812,7 @@ public partial class Game
     {
         if (!netHost || netStarted || i < 1 || i >= seats.Count || !seats[i].bot) return;
         RemoveSeatCompress(i);
-        Toast(L("Đã đá bot khỏi phòng", "Bot removed"));
+        Toast(LS("Đã đá máy khỏi phòng", "Bot removed"));
     }
 
     // Host đá khách người thật khỏi lobby: gửi gói K cho khách tự rời
@@ -819,12 +822,12 @@ public partial class Game
         if (!netHost || netStarted || i < 1 || i >= seats.Count ||
             seats[i].bot || SeatEmpty(seats[i])) return;
         string id = seats[i].id;
-        string nm = string.IsNullOrEmpty(seats[i].name) ? L("Người chơi", "Player") : seats[i].name;
+        string nm = string.IsNullOrEmpty(seats[i].name) ? L("Người chơi", "Player") : DisplayPlayerName(seats[i].name);
         kickedIds.Add(id);
         Net.Send("K|" + id + "|" + netId);
         RemoveSeatCompress(i);
         kickConfirmId = "";
-        Toast(L("Đã mời ", "Removed ") + nm + L(" ra khỏi phòng", " from the room"));
+        Toast(LS1("Đã mời {0} ra khỏi phòng", "Removed {0} from the room", nm));
     }
 
     // Xếp người thật mới vào: còn ghế trống thì ngồi ghế trống, đầy ghế mà

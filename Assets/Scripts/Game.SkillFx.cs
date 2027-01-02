@@ -148,7 +148,7 @@ public partial class Game
         // 2. hạt bay theo quả cầu, riêng từng kiểu đá/ultimate
         UpdateFlightFx(dt);
 
-        // ultimate animation: bóng mờ Cúp Gió, vùng sao Anh Bảy, vòng cứu Chị Đại
+        // ultimate animation: bóng mờ Cúp Gió, vùng sao Anh Bảy, vòng cứu heroType 3
         if (heroBuffT > 0 && HeroTypeOf(selChar) == 0)
         {
             ghostEmit += dt * 18f;
