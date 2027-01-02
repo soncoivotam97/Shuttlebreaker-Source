@@ -222,10 +222,31 @@ public sealed class HeroAnimDriver : MonoBehaviour
     PlayableGraph graph;
     AnimationClipPlayable playable;
     string current = "";
+    readonly List<KeyValuePair<Transform, float>> idleSpine =
+        new List<KeyValuePair<Transform, float>>();
 
     public void Init(Animator anim, Dictionary<string, AnimationClip> map)
     {
         animator = anim; clips = map;
+        idleSpine.Clear();
+        if (animator == null) return;
+        // Clip Idle goc ca 4 hero moi deu khom lung. Gom chuoi hong/lung/co
+        // theo ten xuong tung rig de LateUpdate keo thang rieng khi Idle.
+        foreach (var t in animator.GetComponentsInChildren<Transform>(true))
+        {
+            string n = t.name.ToLowerInvariant();
+            float w = 0f;
+            if (n.EndsWith("hips") || n == "hip" || n == "pelvis") w = .18f;
+            else if (n.Contains("spine") || n == "waist") w = .62f;
+            else if (n.Contains("neck") && !n.Contains("twist")) w = .20f;
+            if (w > 0f) idleSpine.Add(new KeyValuePair<Transform, float>(t, w));
+        }
+        float sum = 0f;
+        foreach (var p in idleSpine) sum += p.Value;
+        if (sum > 0f)
+            for (int i = 0; i < idleSpine.Count; i++)
+                idleSpine[i] = new KeyValuePair<Transform, float>(
+                    idleSpine[i].Key, idleSpine[i].Value / sum);
     }
 
     public void Play(string state, float normalizedTime, float speed)
@@ -249,5 +270,18 @@ public sealed class HeroAnimDriver : MonoBehaviour
     // Tu Evaluate moi frame: graph khong phu thuoc Animator controller
     // (controller null) nen khong bi dung im neu Animator khong tu cap nhat.
     void Update() { if (graph.IsValid()) graph.Evaluate(Time.deltaTime); }
+
+    // Chi Idle: xoay chuoi lung nguoc huong khom tong 16 do quanh truc
+    // phai cua nhan vat (mat huong +Z local). Graph Evaluate o Update da
+    // dat lai pose clip moi frame nen khong cong don; Run/chieu khong sua.
+    void LateUpdate()
+    {
+        if (current != "Idle" || idleSpine.Count == 0) return;
+        Vector3 axis = transform.right;
+        foreach (var p in idleSpine)
+            if (p.Key != null)
+                p.Key.rotation = Quaternion.AngleAxis(-16f * p.Value, axis) * p.Key.rotation;
+    }
+
     void OnDestroy() { if (graph.IsValid()) graph.Destroy(); }
 }
