@@ -7,7 +7,7 @@ public partial class Game
     string editName = "";
     int editAvatar = -1;
     // -1 = ảnh Google (hoặc nhân vật đang chọn), 0..3 = chân dung nhân vật
-    int AvatarPick => PlayerPrefs.GetInt("avatarPick", -1);
+    int AvatarPick => Mathf.Clamp(PlayerPrefs.GetInt("avatarPick", -1), -1, 3);
     // chuỗi gửi cho người khác trong phòng
     string MyAvatarUrl => AvatarPick >= 0 ? "char:" + AvatarPick : googleAvatarUrl;
     Texture2D MyAvatarTex => AvatarPick >= 0 ? MenuTex("avatar_char" + AvatarPick) : googleAvatarTex;

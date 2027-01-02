@@ -309,6 +309,9 @@ public partial class Game : MonoBehaviour
         cam = camGo.AddComponent<Camera>();
         cam.fieldOfView = 42; cam.nearClipPlane = .1f; cam.farClipPlane = 120;
         cam.clearFlags = CameraClearFlags.SolidColor;
+        // Không để frame đầu đen thui nếu map/UI nạp chậm hoặc lỗi asset:
+        // nền trời sáng giúp phân biệt game đang chạy với crash/hang.
+        cam.backgroundColor = new Color(.36f, .62f, .86f);
         camGo.AddComponent<AudioListener>();
         var sunGo = new GameObject("Sun");
         sun = sunGo.AddComponent<Light>();
@@ -1275,7 +1278,9 @@ public partial class Game : MonoBehaviour
 		UpdateReferee(num);
 		if (screen == Scr.Loading)
 		{
-			loadT += num;
+			// Thời gian thật: máy chậm/frame dài không kẹt Loading
+			// vì deltaTime bị kẹp 0.05 ở trên.
+			loadT += Time.unscaledDeltaTime;
 			if (loadT > 1.5f && ShotMode == "")
 			{
 				screen = Scr.Menu;

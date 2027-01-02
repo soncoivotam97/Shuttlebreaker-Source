@@ -516,7 +516,7 @@ public partial class Game
         return GUI.Button(r, "", stInvisible);
     }
 
-    bool guiLogged;
+    bool guiLogged, guiErrorLogged;
     void OnGUI()
     {
         if (!guiLogged) { guiLogged = true; Debug.Log("ONGUI first"); }
@@ -525,18 +525,37 @@ public partial class Game
         uiW = Screen.width / uiScale;
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1));
         if (screen != Scr.Loading) DrawGrade();
-        switch (screen)
+        try
         {
-            case Scr.Loading: DrawLoading(); break;
-            case Scr.Menu: DrawMenu(); break;
-            case Scr.Select: DrawSelect(); break;
-            case Scr.Setup: DrawSetup(); break;
-            case Scr.Settings: if (btnEdit) DrawBtnEdit(); else DrawSettings(); break;
-            case Scr.Profile: DrawProfile(); break;
-            case Scr.Online: DrawOnline(); break;
-            case Scr.VS: DrawVS(); break;
-            case Scr.Match: DrawHud(); break;
-            case Scr.Win: DrawWin(); break;
+            switch (screen)
+            {
+                case Scr.Loading: DrawLoading(); break;
+                case Scr.Menu: DrawMenu(); break;
+                case Scr.Select: DrawSelect(); break;
+                case Scr.Setup: DrawSetup(); break;
+                case Scr.Settings: if (btnEdit) DrawBtnEdit(); else DrawSettings(); break;
+                case Scr.Profile: DrawProfile(); break;
+                case Scr.Online: DrawOnline(); break;
+                case Scr.VS: DrawVS(); break;
+                case Scr.Match: DrawHud(); break;
+                case Scr.Win: DrawWin(); break;
+            }
+        }
+        catch (System.Exception e)
+        {
+            // Lỗi vẽ một màn (asset/prefs cũ) không được làm đen toàn
+            // màn hình mỗi frame: hiện fallback và ghi log một lần.
+            if (!guiErrorLogged)
+            {
+                guiErrorLogged = true;
+                Debug.LogError("ONGUI draw failed screen=" + screen + ": " + e);
+            }
+            GUI.color = new Color(.08f, .25f, .45f, 1f);
+            GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
+            GUI.color = Color.white;
+            ShadowText(new Rect(uiW / 2 - 320, UH / 2 - 40, 640, 80),
+                "Shuttlebreaker đang tải...", stBig, Color.white);
+            if (screen != Scr.Loading && screen != Scr.Match) screen = Scr.Loading;
         }
         // Highlight/cutscene/replay: ẩn hết HUD phụ (ping, banner mất kết
         // nối, toast) chỉ còn cảnh highlight; hết cutscene hiện lại.
