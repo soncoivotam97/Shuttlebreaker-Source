@@ -16,8 +16,8 @@ public static class HotStore
 {
     // Khớp ProjectSettings.asset (bundleVersion/AndroidBundleVersionCode);
     // BuildScript không ghi đè version nên hai nơi này phải tự khớp.
-    public const int AppVersionCode = 70;
-    public const string AppVersionName = "1.15.1";
+    public const int AppVersionCode = 71;
+    public const string AppVersionName = "1.15.2";
     public const string ManifestUrl =
         "https://raw.githubusercontent.com/soncoivotam97/Shuttlebreaker/main/unity-hot.json";
     // Hot v4 (và cũ hơn) làm trắng nhân vật/đen map trên POCO: backdrop alpha

@@ -193,6 +193,7 @@ public partial class Game : MonoBehaviour
     // joystick
     public bool joyActive; public Vector2 joyBase, joyCur; int joyPointer = -1, aimPointer = -1;
     float loadT;
+    bool bootWorldDone;
     GameObject showcase, showcase2; Transform[] showcaseBones, showcase2Bones; float showcaseRot, showcaseVel;
     ParticleSystem confetti;
     float camShake;
@@ -298,6 +299,12 @@ public partial class Game : MonoBehaviour
     {
         screen = Scr.Loading;
         Debug.Log("AWAKE START");
+        var bootArgs = Environment.GetCommandLineArgs();
+        for (int i = 0; i < bootArgs.Length; i++)
+        {
+            if (bootArgs[i] == "-shot" && i + 1 < bootArgs.Length) ShotMode = bootArgs[i + 1];
+            if (bootArgs[i] == "-shotout" && i + 1 < bootArgs.Length) ShotOut = bootArgs[i + 1];
+        }
         // Camera nền sáng phải có trước mọi nạp dữ liệu: nếu Hot/prefs/
         // config lỗi, frame đầu vẫn hiện Loading/fallback thay vì đen.
         var camGo = new GameObject("Camera");
@@ -342,118 +349,127 @@ public partial class Game : MonoBehaviour
         RenderSettings.ambientEquatorColor = new Color(.62f, .72f, .58f);
         RenderSettings.ambientGroundColor = new Color(.45f, .38f, .3f);
         RenderSettings.fog = true;
-        audioSrc = gameObject.AddComponent<AudioSource>();
-        var musicGo = new GameObject("Music");
-        musicGo.transform.SetParent(transform, false);
-        musicSrc = musicGo.AddComponent<AudioSource>();
-        musicSrc.loop = true; musicSrc.playOnAwake = false; musicSrc.volume = 0f;
-        musicFilter = musicGo.AddComponent<AudioLowPassFilter>();
-        musicFilter.cutoffFrequency = 22000f;
-        crowdSrc = gameObject.AddComponent<AudioSource>();
-        crowdSrc.loop = false; crowdSrc.playOnAwake = false;
-        try { StartCoroutine(LoadAudioClips()); }
-        catch (Exception e) { Debug.LogError("AWAKE LoadAudioClips start failed: " + e); }
-        try { BuildConfetti(); }
-        catch (Exception e) { Debug.LogError("AWAKE BuildConfetti failed: " + e); }
-        // aim ring (red) + arrow
-        aimRing = new GameObject("AimRing");
-        var ringMat = World.Mat(new Color(1f, .16f, .16f, .92f), .4f);
-        ringMat.SetFloat("_Mode", 3);
-        ringMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        ringMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        ringMat.SetInt("_ZWrite", 0); ringMat.EnableKeyword("_ALPHABLEND_ON"); ringMat.renderQueue = 3200;
-        ringMat.SetColor("_EmissionColor", new Color(.9f, .1f, .1f));
-        ringMat.EnableKeyword("_EMISSION");
-        for (int i = 0; i < 28; i++)
-        {
-            float a = i / 28f * Mathf.PI * 2;
-            var seg = World.Box(aimRing.transform,
-                new Vector3(Mathf.Cos(a) * .42f, 0, Mathf.Sin(a) * .42f),
-                new Vector3(.11f, .03f, .05f), ringMat);
-            seg.transform.localRotation = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0);
-            seg.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
-        World.Cyl(aimRing.transform, Vector3.zero, .07f, .035f, ringMat);
-        aimRing.SetActive(false);
-        dropRing = new GameObject("DropRing");
-        for (int i = 0; i < 24; i++)
-        {
-            float a = i / 24f * Mathf.PI * 2;
-            var seg = World.Box(dropRing.transform,
-                new Vector3(Mathf.Cos(a) * .42f, 0, Mathf.Sin(a) * .42f),
-                new Vector3(.10f, .025f, .045f), ringMat);
-            seg.transform.localRotation = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0);
-            seg.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
-        dropRing.SetActive(false);
-        aimArrow = new GameObject("AimArrow");
-        var arrowMat = World.Mat(new Color(1f, .8f, .15f, .9f), .4f);
-        arrowMat.SetColor("_EmissionColor", new Color(.8f, .55f, .05f));
-        arrowMat.EnableKeyword("_EMISSION");
-        // dotted arc trajectory dots (world-space, positioned each frame)
-        aimDots = new GameObject[22];
-        for (int i = 0; i < aimDots.Length; i++)
-        {
-            aimDots[i] = World.Sphere(aimArrow.transform, Vector3.zero,
-                Vector3.one * .075f, arrowMat);
-            aimDots[i].GetComponent<Renderer>().shadowCastingMode =
-                UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
-        aimArrow.SetActive(false);
-        try { BuildFootRings(); }
-        catch (Exception e) { Debug.LogError("AWAKE BuildFootRings failed: " + e); }
-        try { RebuildMap(); }
-        catch (Exception e) { Debug.LogError("AWAKE RebuildMap failed: " + e); }
-        try { BuildReferee(); }
-        catch (Exception e) { Debug.LogError("AWAKE BuildReferee failed: " + e); }
-        try { shuttleGo = World.BuildShuttle(selShuttle); }
-        catch (Exception e) { Debug.LogError("AWAKE BuildShuttle failed: " + e); }
-        shuttlePos = new Vector3(0, .4f, 2.6f);
-        try { BuildShowcase(); }
-        catch (Exception e) { Debug.LogError("AWAKE BuildShowcase failed: " + e); }
-        // shot mode from args
-        var args = Environment.GetCommandLineArgs();
-        for (int i = 0; i < args.Length; i++)
-        {
-            if (args[i] == "-shot" && i + 1 < args.Length) ShotMode = args[i + 1];
-            if (args[i] == "-shotout" && i + 1 < args.Length) ShotOut = args[i + 1];
-        }
-        if (ShotMode == "match") { StartMatch(); phase = "rally"; shuttleLive = true;
-            shuttlePos = new Vector3(.4f, 1.7f, 1.2f); shuttleVel = new Vector3(0, 1.2f, -2.2f);
-            scoreMe = 6; scoreAi = 5; touches = 2; PlayClip(me, "kick"); }
-        else if (ShotMode.StartsWith("cut"))
-        {
-            StartMatch(); screen = Scr.Match; phase = "point";
-            scoreMe = 6; scoreAi = 5; cutTeam = 0; cutWhy = "RA NGOÀI!";
-            cutFocus = me.pos; PlayClip(me, "celebrate");
-            if (ShotMode == "cutzoom") { cutStage = 0; cutStageT = .8f; }
-            else if (ShotMode == "cutbanner") { cutStage = 1; cutStageT = .5f; }
-            else
+        // v1.15.2: không dựng map/model/audio đồng bộ trong Awake.
+        // Frame Loading phải được vẽ trước; nếu một bước dựng thế giới
+        // treo native thì người dùng vẫn thấy Loading thay vì đen sau logo.
+        if (ShotMode != "") BuildBootWorld();
+        else StartCoroutine(BuildBootWorldAfterLoading());
+    }
+    System.Collections.IEnumerator BuildBootWorldAfterLoading()
+    {
+        yield return null;
+        yield return null;
+        BuildBootWorld();
+    }
+    void BuildBootWorld()
+    {
+        if (bootWorldDone) return;
+        bootWorldDone = true;
+            audioSrc = gameObject.AddComponent<AudioSource>();
+            var musicGo = new GameObject("Music");
+            musicGo.transform.SetParent(transform, false);
+            musicSrc = musicGo.AddComponent<AudioSource>();
+            musicSrc.loop = true; musicSrc.playOnAwake = false; musicSrc.volume = 0f;
+            musicFilter = musicGo.AddComponent<AudioLowPassFilter>();
+            musicFilter.cutoffFrequency = 22000f;
+            crowdSrc = gameObject.AddComponent<AudioSource>();
+            crowdSrc.loop = false; crowdSrc.playOnAwake = false;
+            try { StartCoroutine(LoadAudioClips()); }
+            catch (Exception e) { Debug.LogError("AWAKE LoadAudioClips start failed: " + e); }
+            try { BuildConfetti(); }
+            catch (Exception e) { Debug.LogError("AWAKE BuildConfetti failed: " + e); }
+            // aim ring (red) + arrow
+            aimRing = new GameObject("AimRing");
+            var ringMat = World.Mat(new Color(1f, .16f, .16f, .92f), .4f);
+            ringMat.SetFloat("_Mode", 3);
+            ringMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            ringMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            ringMat.SetInt("_ZWrite", 0); ringMat.EnableKeyword("_ALPHABLEND_ON"); ringMat.renderQueue = 3200;
+            ringMat.SetColor("_EmissionColor", new Color(.9f, .1f, .1f));
+            ringMat.EnableKeyword("_EMISSION");
+            for (int i = 0; i < 28; i++)
             {
-                cutStage = 2; replayDur = 3f; replayT = 1.4f; cutCamSnap = true;
-                replayFrames = new List<RecFrame>();
-                for (int i = 0; i <= 30; i++)
+                float a = i / 28f * Mathf.PI * 2;
+                var seg = World.Box(aimRing.transform,
+                    new Vector3(Mathf.Cos(a) * .42f, 0, Mathf.Sin(a) * .42f),
+                    new Vector3(.11f, .03f, .05f), ringMat);
+                seg.transform.localRotation = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0);
+                seg.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            World.Cyl(aimRing.transform, Vector3.zero, .07f, .035f, ringMat);
+            aimRing.SetActive(false);
+            dropRing = new GameObject("DropRing");
+            for (int i = 0; i < 24; i++)
+            {
+                float a = i / 24f * Mathf.PI * 2;
+                var seg = World.Box(dropRing.transform,
+                    new Vector3(Mathf.Cos(a) * .42f, 0, Mathf.Sin(a) * .42f),
+                    new Vector3(.10f, .025f, .045f), ringMat);
+                seg.transform.localRotation = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0);
+                seg.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            dropRing.SetActive(false);
+            aimArrow = new GameObject("AimArrow");
+            var arrowMat = World.Mat(new Color(1f, .8f, .15f, .9f), .4f);
+            arrowMat.SetColor("_EmissionColor", new Color(.8f, .55f, .05f));
+            arrowMat.EnableKeyword("_EMISSION");
+            // dotted arc trajectory dots (world-space, positioned each frame)
+            aimDots = new GameObject[22];
+            for (int i = 0; i < aimDots.Length; i++)
+            {
+                aimDots[i] = World.Sphere(aimArrow.transform, Vector3.zero,
+                    Vector3.one * .075f, arrowMat);
+                aimDots[i].GetComponent<Renderer>().shadowCastingMode =
+                    UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            aimArrow.SetActive(false);
+            try { BuildFootRings(); }
+            catch (Exception e) { Debug.LogError("AWAKE BuildFootRings failed: " + e); }
+            try { RebuildMap(); }
+            catch (Exception e) { Debug.LogError("AWAKE RebuildMap failed: " + e); }
+            try { BuildReferee(); }
+            catch (Exception e) { Debug.LogError("AWAKE BuildReferee failed: " + e); }
+            try { shuttleGo = World.BuildShuttle(selShuttle); }
+            catch (Exception e) { Debug.LogError("AWAKE BuildShuttle failed: " + e); }
+            shuttlePos = new Vector3(0, .4f, 2.6f);
+            try { BuildShowcase(); }
+            catch (Exception e) { Debug.LogError("AWAKE BuildShowcase failed: " + e); }
+            if (ShotMode == "match") { StartMatch(); phase = "rally"; shuttleLive = true;
+                shuttlePos = new Vector3(.4f, 1.7f, 1.2f); shuttleVel = new Vector3(0, 1.2f, -2.2f);
+                scoreMe = 6; scoreAi = 5; touches = 2; PlayClip(me, "kick"); }
+            else if (ShotMode.StartsWith("cut"))
+            {
+                StartMatch(); screen = Scr.Match; phase = "point";
+                scoreMe = 6; scoreAi = 5; cutTeam = 0; cutWhy = "RA NGOÀI!";
+                cutFocus = me.pos; PlayClip(me, "celebrate");
+                if (ShotMode == "cutzoom") { cutStage = 0; cutStageT = .8f; }
+                else if (ShotMode == "cutbanner") { cutStage = 1; cutStageT = .5f; }
+                else
                 {
-                    float ft = i / 30f;
-                    var f = new RecFrame { t = ft,
-                        shuttle = new Vector3(.3f, .4f + Mathf.Sin(ft * 3.1f) * 1.1f, 2.2f - ft * 4.4f),
-                        pos = new Vector3[players.Count], face = new float[players.Count],
-                        jumpY = new float[players.Count], moveAmt = new float[players.Count],
-                        runPhase = new float[players.Count], clip = new string[players.Count],
-                        clipT = new float[players.Count], clipDur = new float[players.Count],
-                        footKind = new string[players.Count],
-                        heroState = new string[players.Count], heroNorm = new float[players.Count],
-                        shuttleVel = new Vector3(0, 1.2f, -4.4f),
-                        fxKind = "fire", fxPower = .9f, fxSerial = 1 };
-                    for (int k = 0; k < players.Count; k++)
-                    { f.pos[k] = players[k].pos; f.face[k] = players[k].face; f.clip[k] = ""; f.footKind[k] = ""; f.heroState[k] = "Idle"; }
-                    replayFrames.Add(f);
+                    cutStage = 2; replayDur = 3f; replayT = 1.4f; cutCamSnap = true;
+                    replayFrames = new List<RecFrame>();
+                    for (int i = 0; i <= 30; i++)
+                    {
+                        float ft = i / 30f;
+                        var f = new RecFrame { t = ft,
+                            shuttle = new Vector3(.3f, .4f + Mathf.Sin(ft * 3.1f) * 1.1f, 2.2f - ft * 4.4f),
+                            pos = new Vector3[players.Count], face = new float[players.Count],
+                            jumpY = new float[players.Count], moveAmt = new float[players.Count],
+                            runPhase = new float[players.Count], clip = new string[players.Count],
+                            clipT = new float[players.Count], clipDur = new float[players.Count],
+                            footKind = new string[players.Count],
+                            heroState = new string[players.Count], heroNorm = new float[players.Count],
+                            shuttleVel = new Vector3(0, 1.2f, -4.4f),
+                            fxKind = "fire", fxPower = .9f, fxSerial = 1 };
+                        for (int k = 0; k < players.Count; k++)
+                        { f.pos[k] = players[k].pos; f.face[k] = players[k].face; f.clip[k] = ""; f.footKind[k] = ""; f.heroState[k] = "Idle"; }
+                        replayFrames.Add(f);
+                    }
                 }
             }
-        }
-        else if (ShotMode == "select") screen = Scr.Select;
-        else if (ShotMode == "menu") screen = Scr.Menu;
-        if (ShotMode != "") { sun.shadows = LightShadows.None; QualitySettings.antiAliasing = 0; }
+            else if (ShotMode == "select") screen = Scr.Select;
+            else if (ShotMode == "menu") screen = Scr.Menu;
+            if (ShotMode != "") { sun.shadows = LightShadows.None; QualitySettings.antiAliasing = 0; }
         HotStore.MarkBootOk();
         Debug.Log("AWAKE DONE screen=" + screen);
     }
@@ -1250,7 +1266,7 @@ public partial class Game : MonoBehaviour
 		if (screen == Scr.Loading)
 		{
 			loadT += Time.unscaledDeltaTime;
-			if (loadT > 1.5f && ShotMode == "") screen = Scr.Menu;
+			if (bootWorldDone && loadT > 1.5f && ShotMode == "") screen = Scr.Menu;
 		}
 		if (highlightT > 0f)
 		{

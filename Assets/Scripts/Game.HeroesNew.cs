@@ -17,6 +17,11 @@ using UnityEngine;
 // position/rotation (dung ghi de localScale, scale da tinh theo targetHeight).
 public partial class Game
 {
+    // v1.15.2 isolation: HeroesNew is removed from Resources because
+    // v1.15.0/v1.15.1 hang before Loading on both test phones. Keep the
+    // roster/combo code, but use the old Glb fallback models until the
+    // FBX/controller assets are re-imported and verified in Unity.
+    public const bool EnableNewHeroModels = false;
     static readonly string[] NewHeroIds = { "SonCa", "HoVang", "AnhBay" };
 
     // Chieu cao trong game o scale prefab goc (Son Ca 1.0 / Ho Vang 0.78 / Anh Bay 1.18).
@@ -37,7 +42,7 @@ public partial class Game
         new Dictionary<int, Dictionary<string, AnimationClip>>();
     static readonly Texture2D[] heroAvatarCache = new Texture2D[4];
 
-    public bool IsNewHero(int ci) => ci >= 0 && ci < NewHeroIds.Length;
+    public bool IsNewHero(int ci) => EnableNewHeroModels && ci >= 0 && ci < NewHeroIds.Length;
 
     // Chieu cao chuan cua hero o scale prefab; truyen vao BuildHeroModel khi
     // muon dung dung ti le goc (tran: Son/Anh 1.18, Ho 1.35).
