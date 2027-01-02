@@ -520,13 +520,13 @@ public partial class Game
     void OnGUI()
     {
         if (!guiLogged) { guiLogged = true; Debug.Log("ONGUI first"); }
-        InitUi();
         uiScale = Screen.height / UH;
         uiW = Screen.width / uiScale;
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1));
-        if (screen != Scr.Loading) DrawGrade();
         try
         {
+            InitUi();
+            if (screen != Scr.Loading) DrawGrade();
             switch (screen)
             {
                 case Scr.Loading: DrawLoading(); break;
@@ -550,17 +550,22 @@ public partial class Game
                 guiErrorLogged = true;
                 Debug.LogError("ONGUI draw failed screen=" + screen + ": " + e);
             }
-            GUI.color = new Color(.08f, .25f, .45f, 1f);
-            GUI.DrawTexture(new Rect(0, 0, uiW, UH), texWhite);
+            // Fallback không phụ thuộc InitUi/texWhite/stBig: nếu chính
+            // InitUi lỗi thì GUI.skin mặc định vẫn vẽ được.
             GUI.color = Color.white;
-            ShadowText(new Rect(uiW / 2 - 320, UH / 2 - 40, 640, 80),
-                "Shuttlebreaker đang tải...", stBig, Color.white);
+            GUI.Box(new Rect(0, 0, uiW, UH), "");
+            GUI.Label(new Rect(uiW / 2 - 320, UH / 2 - 40, 640, 80),
+                "Shuttlebreaker đang tải...", GUI.skin.label);
             if (screen != Scr.Loading && screen != Scr.Match) screen = Scr.Loading;
         }
         // Highlight/cutscene/replay: ẩn hết HUD phụ (ping, banner mất kết
         // nối, toast) chỉ còn cảnh highlight; hết cutscene hiện lại.
         bool hideHud = screen == Scr.Match && InCutscene && !paused;
-        if (!hideHud) DrawNetStatus();
+        try { if (!hideHud) DrawNetStatus(); }
+        catch (System.Exception e)
+        {
+            if (!guiErrorLogged) { guiErrorLogged = true; Debug.LogError("ONGUI DrawNetStatus failed: " + e); }
+        }
         // HUD gọn: trong trận chỉ toast việc quan trọng (mất/kết nối lại,
         // đối thủ/chủ phòng rời, bị mời ra, lỗi); toast thường (HYPE %,
         // chạm lưới, hết thể lực...) ẩn hẳn cho đỡ rối màn hình.

@@ -296,23 +296,28 @@ public partial class Game : MonoBehaviour
 
     void Awake()
     {
-        HotStore.LoadInstalled(); // dữ liệu hot đã tải (model/map/texture/config)
-        LoadPrefs();
-        ApplyHotConfig();
+        screen = Scr.Loading;
+        Debug.Log("AWAKE START");
+        // Camera nền sáng phải có trước mọi nạp dữ liệu: nếu Hot/prefs/
+        // config lỗi, frame đầu vẫn hiện Loading/fallback thay vì đen.
+        var camGo = new GameObject("Camera");
+        cam = camGo.AddComponent<Camera>();
+        cam.fieldOfView = 42; cam.nearClipPlane = .1f; cam.farClipPlane = 120;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(.36f, .62f, .86f);
+        camGo.AddComponent<AudioListener>();
+        try { HotStore.LoadInstalled(); } // dữ liệu hot đã tải (model/map/texture/config)
+        catch (Exception e) { Debug.LogError("AWAKE HotStore.LoadInstalled failed: " + e); }
+        try { LoadPrefs(); }
+        catch (Exception e) { Debug.LogError("AWAKE LoadPrefs failed: " + e); }
+        try { ApplyHotConfig(); }
+        catch (Exception e) { Debug.LogError("AWAKE ApplyHotConfig failed: " + e); }
         Application.targetFrameRate = 60; // GDD: khóa 60 FPS
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
         Screen.orientation = ScreenOrientation.LandscapeLeft;
         QualitySettings.vSyncCount = 0;
         ApplyQuality();
-        // camera + light
-        var camGo = new GameObject("Camera");
-        cam = camGo.AddComponent<Camera>();
-        cam.fieldOfView = 42; cam.nearClipPlane = .1f; cam.farClipPlane = 120;
-        cam.clearFlags = CameraClearFlags.SolidColor;
-        // Không để frame đầu đen thui nếu map/UI nạp chậm hoặc lỗi asset:
-        // nền trời sáng giúp phân biệt game đang chạy với crash/hang.
-        cam.backgroundColor = new Color(.36f, .62f, .86f);
-        camGo.AddComponent<AudioListener>();
+        // light (camera đã tạo ở đầu Awake)
         var sunGo = new GameObject("Sun");
         sun = sunGo.AddComponent<Light>();
         sun.type = LightType.Directional;
@@ -346,8 +351,10 @@ public partial class Game : MonoBehaviour
         musicFilter.cutoffFrequency = 22000f;
         crowdSrc = gameObject.AddComponent<AudioSource>();
         crowdSrc.loop = false; crowdSrc.playOnAwake = false;
-        StartCoroutine(LoadAudioClips());
-        BuildConfetti();
+        try { StartCoroutine(LoadAudioClips()); }
+        catch (Exception e) { Debug.LogError("AWAKE LoadAudioClips start failed: " + e); }
+        try { BuildConfetti(); }
+        catch (Exception e) { Debug.LogError("AWAKE BuildConfetti failed: " + e); }
         // aim ring (red) + arrow
         aimRing = new GameObject("AimRing");
         var ringMat = World.Mat(new Color(1f, .16f, .16f, .92f), .4f);
@@ -393,12 +400,17 @@ public partial class Game : MonoBehaviour
                 UnityEngine.Rendering.ShadowCastingMode.Off;
         }
         aimArrow.SetActive(false);
-        BuildFootRings();
-        RebuildMap();
-        BuildReferee();
-        shuttleGo = World.BuildShuttle(selShuttle);
+        try { BuildFootRings(); }
+        catch (Exception e) { Debug.LogError("AWAKE BuildFootRings failed: " + e); }
+        try { RebuildMap(); }
+        catch (Exception e) { Debug.LogError("AWAKE RebuildMap failed: " + e); }
+        try { BuildReferee(); }
+        catch (Exception e) { Debug.LogError("AWAKE BuildReferee failed: " + e); }
+        try { shuttleGo = World.BuildShuttle(selShuttle); }
+        catch (Exception e) { Debug.LogError("AWAKE BuildShuttle failed: " + e); }
         shuttlePos = new Vector3(0, .4f, 2.6f);
-        BuildShowcase();
+        try { BuildShowcase(); }
+        catch (Exception e) { Debug.LogError("AWAKE BuildShowcase failed: " + e); }
         // shot mode from args
         var args = Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length; i++)
@@ -448,8 +460,10 @@ public partial class Game : MonoBehaviour
     void Start()
     {
         Debug.Log("START");
-        CleanupOldObb();
-        InitGoogle();
+        try { CleanupOldObb(); }
+        catch (Exception e) { Debug.LogError("START CleanupOldObb failed: " + e); }
+        try { InitGoogle(); }
+        catch (Exception e) { Debug.LogError("START InitGoogle failed: " + e); }
         // test hook: -hotbundle <zip> áp bundle local (kiểm chứng extract/apply)
         var args = Environment.GetCommandLineArgs();
         for (int i = 0; i + 1 < args.Length; i++)
@@ -474,7 +488,9 @@ public partial class Game : MonoBehaviour
                 catch (Exception e) { Debug.Log("HOT_TEST FAIL ex=" + e.Message); }
                 return;
             }
-        if (ShotMode == "") CheckHotUpdate(false);
+        if (ShotMode == "")
+            try { CheckHotUpdate(false); }
+            catch (Exception e) { Debug.LogError("START CheckHotUpdate failed: " + e); }
     }
 
     // Xoá OBB bản cũ (main.<code cũ>.obb) giữ đúng bản hiện tại; best-effort, không xin quyền
@@ -1231,6 +1247,11 @@ public partial class Game : MonoBehaviour
 	{
 		float num = Mathf.Min(Time.deltaTime, 0.05f);
 		time += num;
+		if (screen == Scr.Loading)
+		{
+			loadT += Time.unscaledDeltaTime;
+			if (loadT > 1.5f && ShotMode == "") screen = Scr.Menu;
+		}
 		if (highlightT > 0f)
 		{
 			highlightT -= Time.unscaledDeltaTime;
@@ -1276,16 +1297,6 @@ public partial class Game : MonoBehaviour
 		UpdateNet(num);
 		UpdateCamera(num);
 		UpdateReferee(num);
-		if (screen == Scr.Loading)
-		{
-			// Thời gian thật: máy chậm/frame dài không kẹt Loading
-			// vì deltaTime bị kẹp 0.05 ở trên.
-			loadT += Time.unscaledDeltaTime;
-			if (loadT > 1.5f && ShotMode == "")
-			{
-				screen = Scr.Menu;
-			}
-		}
 		if (ShotMode != "" && !shotDone && time > 0.25f)
 		{
 			shotDone = true;
