@@ -1,0 +1,53 @@
+name: Unpack assets fix23
+
+on:
+  push:
+    paths:
+      - '.github/workflows/unpack-assets.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack fix23 and isolate HeroesNew
+        run: |
+          set -e
+          ls -l fix23.zip
+          sha256sum fix23.zip
+          unzip -o fix23.zip
+          if [ -f fix23-delete.txt ]; then
+            echo '--- fix23-delete.txt ---'
+            cat fix23-delete.txt
+            while IFS= read -r p || [ -n "$p" ]; do
+              p=$(printf '%s' "$p" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+              case "$p" in
+                ''|'#'*) continue ;;
+                /*|*..*) echo "Skip unsafe path: $p"; continue ;;
+              esac
+              echo "Deleting: $p"
+              rm -rf -- "$p"
+            done < fix23-delete.txt
+          else
+            echo 'fix23-delete.txt not found at repo root'
+          fi
+          rm -rf Assets/Resources/HeroesNew Assets/Resources/HeroesNew.meta
+          rm -f fix23.zip fix23-delete.txt
+          rm -f .github/workflows/unpack-assets.yml
+          test ! -e Assets/Resources/HeroesNew
+          test ! -e Assets/Resources/HeroesNew.meta
+          grep -E 'bundleVersion|AndroidBundleVersionCode' ProjectSettings/ProjectSettings.asset || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then
+            echo 'No changes to commit'
+            exit 0
+          fi
+          git commit -m 'Unpack fix23 v1.15.2 isolate HeroesNew'
+          git push
